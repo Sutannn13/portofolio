@@ -260,7 +260,7 @@ export default function GitHubActivityView() {
             type="button"
             onClick={() => loadLiveTelemetry(true)}
             disabled={isRefreshing}
-            className="ml-2 cursor-pointer rounded-full bg-white/10 px-2.5 py-0.5 font-mono text-[11px] text-white transition-colors hover:bg-[#F16B0D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D] disabled:opacity-50"
+            className="relative ml-2 cursor-pointer rounded-full bg-white/10 px-2.5 py-0.5 after:absolute after:-inset-y-3 after:inset-x-0 after:content-[''] font-mono text-[11px] text-white transition-colors hover:bg-[#F16B0D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D] disabled:opacity-50"
           >
             Refresh
           </button>
@@ -667,7 +667,7 @@ export default function GitHubActivityView() {
                             href={ev.repoUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="gh-row group flex items-start justify-between gap-4 no-underline focus-visible:outline-none"
+                            className="gh-row group flex min-h-11 items-start justify-between gap-4 no-underline focus-visible:outline-none"
                           >
                             <div className="flex items-start gap-3.5 min-w-0">
                               <span
@@ -750,7 +750,7 @@ export default function GitHubActivityView() {
                     onChange={(e) => setRepoQuery(e.target.value)}
                     placeholder="Filter repositories..."
                     aria-label="Filter repositories by name or description"
-                    className="h-9 rounded-full border border-white/15 bg-white/[0.04] px-4 text-xs text-white placeholder-white/35 focus:border-[#F16B0D] focus:outline-none"
+                    className="h-9 max-[1025px]:h-11 rounded-full border border-white/15 bg-white/[0.04] px-4 text-xs text-white placeholder-white/35 focus:border-[#F16B0D] focus:outline-none"
                   />
                 </div>
               </div>
@@ -761,7 +761,7 @@ export default function GitHubActivityView() {
                     key={lang}
                     type="button"
                     onClick={() => setLangFilter(lang)}
-                    className={`cursor-pointer rounded-full px-3.5 py-1.5 font-mono text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D] ${
+                    className={`cursor-pointer rounded-full px-3.5 py-1.5 max-[1025px]:py-3 font-mono text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D] ${
                       langFilter === lang
                         ? 'bg-white text-[#0a0a0a]'
                         : 'bg-white/[0.04] text-white/60 hover:bg-white/[0.1] hover:text-white'

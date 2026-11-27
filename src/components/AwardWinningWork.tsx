@@ -29,6 +29,12 @@ const PROJECTS = [
     imgSrc: '/projects/project-mau-kitchen.png',
     link: 'https://maukitchen.my.id/',
   },
+  {
+    name: 'laporangenerator.tech',
+    tags: ['Academic Document Engine', 'Agent Skill & OpenXML'],
+    imgSrc: '/projects/project-laporan-generator.png',
+    link: 'https://laporangenerator.tech/',
+  },
 ];
 
 export default function AwardWinningWork() {
@@ -253,7 +259,7 @@ export default function AwardWinningWork() {
 
   return (
     <section
-      className={`relative w-screen max-w-full h-[300vh] text-white ${
+      className={`relative w-screen max-w-full h-[400vh] text-white ${
         reducedMotion ? 'pt-[8vw]' : 'pt-[8vw] max-[1025px]:pt-[12vw]'
       }`}
       id="portfolio"
@@ -337,7 +343,7 @@ export default function AwardWinningWork() {
                           target="_blank"
                           rel="noopener noreferrer"
                           onClick={(e) => e.stopPropagation()}
-                          className="inline-flex items-center gap-1 text-[11px] sm:text-xs text-white/90 bg-white/15 hover:bg-white/25 px-2 py-0.5 rounded-full border border-white/20 transition-all duration-200"
+                          className="relative inline-flex items-center gap-1 text-[11px] after:absolute after:-inset-3 after:content-[''] sm:text-xs text-white/90 bg-white/15 hover:bg-white/25 px-2 py-0.5 rounded-full border border-white/20 transition-all duration-200"
                           title={`Visit ${r.name} live site`}
                         >
                           <span>Live</span>

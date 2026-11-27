@@ -112,7 +112,7 @@ export default function SegmentedControl<T extends string = string>({
             aria-selected={isActive}
             tabIndex={isActive ? 0 : -1}
             onClick={() => onChange(tab.id)}
-            className={`relative z-10 cursor-pointer rounded-full px-3.5 py-1.5 font-mono text-xs whitespace-nowrap transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D] ${
+            className={`relative z-10 cursor-pointer rounded-full px-3.5 py-1.5 max-[1025px]:py-3 font-mono text-xs whitespace-nowrap transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D] ${
               isActive
                 ? 'font-medium text-white'
                 : 'text-white/55 hover:text-white'

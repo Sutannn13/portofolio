@@ -71,7 +71,7 @@ export default function StaggerButton({
     <Link
       href={href}
       {...rest}
-      className={`charge-btn group relative flex w-fit items-center justify-center gap-[0.9vw] h-[3.5vw] px-[2vw] rounded-full overflow-hidden whitespace-nowrap no-underline select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white max-[1025px]:gap-[1.6vw] max-[1025px]:h-[8vw] max-[1025px]:px-[3.5vw] max-md:gap-[2.4vw] max-md:h-[12vw] max-md:px-[5vw] ${className}`}
+      className={`charge-btn group relative flex w-fit items-center justify-center gap-[0.9vw] h-[3.5vw] px-[2vw] rounded-full overflow-hidden whitespace-nowrap no-underline select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white max-[1025px]:gap-[1.6vw] max-[1025px]:h-[8vw] max-[1025px]:px-[3.5vw] max-md:gap-[2.4vw] max-md:h-[12vw] max-md:min-h-11 max-md:px-[5vw] ${className}`}
     >
       {/* 1. Liquid White Charge Fill (Sweeps smoothly from left to right on hover, drains right to left on unhover) */}
       <span aria-hidden="true" className="charge-btn__fill">

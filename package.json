@@ -16,7 +16,8 @@
     "next": "16.4.6",
     "opentype.js": "^2.0.0",
     "react": "19.3.0",
-    "react-dom": "19.3.0"
+    "react-dom": "19.3.0",
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.51.1",
@@ -25,6 +26,7 @@
     "@types/pngjs": "^6.0.5",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@types/three": "^0.187.0",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
     "pixelmatch": "^6.0.0",

@@ -134,12 +134,12 @@ export default function Footer() {
               </h6>
               <ul className="space-y-2 text-[1.25vw] max-[1025px]:text-[2.4vw] max-md:text-[4vw]">
                 <li className="under-multi-parent">
-                  <a href="tel:+6281917043981" className="under-multi content-p">
+                  <a href="tel:+6281917043981" className="under-multi content-p inline-block max-[1025px]:py-3">
                     +62 819-1704-3981
                   </a>
                 </li>
                 <li className="under-multi-parent">
-                  <a href="mailto:sutanarliejohan@gmail.com" className="under-multi content-p">
+                  <a href="mailto:sutanarliejohan@gmail.com" className="under-multi content-p inline-block max-[1025px]:py-3">
                     sutanarliejohan@gmail.com
                   </a>
                 </li>
@@ -155,7 +155,7 @@ export default function Footer() {
                       aria-label={item.label}
                       target={item.external ? '_blank' : undefined}
                       rel={item.external ? 'noopener noreferrer' : undefined}
-                      className="rounded-full relative block p-2.5 border overflow-hidden bg-white/5 transition-all duration-300 ease-in-out group-hover:scale-[0.95]"
+                      className="rounded-full relative block p-2.5 max-[1025px]:p-3 border overflow-hidden bg-white/5 transition-all duration-300 ease-in-out group-hover:scale-[0.95]"
                     >
                       <div className="w-5 h-5 flex items-center justify-center">
                         <Image

@@ -55,7 +55,7 @@ export default function CredentialFolders() {
             <button
               type="button"
               onClick={() => toggle('certs')}
-              className="mt-3.5 inline-flex items-center gap-2 rounded-full border-none bg-white/[0.04] px-3.5 py-1 text-xs text-white/50 transition-colors hover:bg-white/[0.08] hover:text-white"
+              className="mt-3.5 inline-flex items-center gap-2 rounded-full border-none bg-white/[0.04] px-3.5 py-1 max-[1025px]:py-3.5 text-xs text-white/50 transition-colors hover:bg-white/[0.08] hover:text-white"
             >
               <span>{open === 'certs' ? 'Close file details' : 'View certificate files'}</span>
               <span className="font-mono text-[10px] text-white/30">({CERTS.length} items)</span>
@@ -76,7 +76,7 @@ export default function CredentialFolders() {
             <button
               type="button"
               onClick={() => toggle('stack')}
-              className="mt-3.5 inline-flex items-center gap-2 rounded-full border-none bg-white/[0.04] px-3.5 py-1 text-xs text-white/50 transition-colors hover:bg-white/[0.08] hover:text-white"
+              className="mt-3.5 inline-flex items-center gap-2 rounded-full border-none bg-white/[0.04] px-3.5 py-1 max-[1025px]:py-3.5 text-xs text-white/50 transition-colors hover:bg-white/[0.08] hover:text-white"
             >
               <span>{open === 'stack' ? 'Close stack overview' : 'View full tech breakdown'}</span>
               <span className="font-mono text-[10px] text-white/30">

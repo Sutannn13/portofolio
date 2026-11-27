@@ -299,7 +299,7 @@ export default function Hero() {
       if (!introRunRef.current) {
         startHeroIntro();
       }
-    }, 3500);
+    }, 6200);
 
     return () => {
       window.removeEventListener('preloader:complete', startHeroIntro);
