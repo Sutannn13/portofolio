@@ -108,6 +108,8 @@ let hasHeroIntroPlayedOnce = false;
 export default function Hero() {
   const heroRef = useRef<HTMLElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const introScrimRef = useRef<HTMLDivElement | null>(null);
   const imgParallaxRef = useRef<HTMLDivElement | null>(null);
   const textParallaxRef = useRef<HTMLDivElement | null>(null);
   const line1Ref = useRef<HTMLDivElement | null>(null);
@@ -152,27 +154,38 @@ export default function Hero() {
     }
   }, [lenis]);
 
-  // Choreographed Intro Timeline (synchronized with Preloader silk curtain lift)
+  // Choreographed Intro Timeline (synchronized directly with Preloader Act 4 optical dissolve)
   useEffect(() => {
     let tl: gsap.core.Timeline | null = null;
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    const getSubCopyItems = () =>
+      subCopyRef.current ? Array.from(subCopyRef.current.children) : [];
 
     const restoreInstantHero = () => {
       introRunRef.current = true;
       hasHeroIntroPlayedOnce = true;
       setSkipIntroAnim(true);
       if (containerRef.current) gsap.set(containerRef.current, { scale: 1 });
-      if (line1Ref.current) gsap.set(line1Ref.current, { opacity: 1, y: 0 });
-      if (line2Ref.current) gsap.set(line2Ref.current, { opacity: 1, y: 0 });
-      if (subCopyRef.current) gsap.set(subCopyRef.current, { opacity: 1, y: 0 });
+      if (stageRef.current) gsap.set(stageRef.current, { scale: 1, y: 0, clearProps: 'willChange' });
+      if (introScrimRef.current) {
+        gsap.set(introScrimRef.current, { opacity: 0, display: 'none' });
+      }
+      if (line1Ref.current) gsap.set(line1Ref.current, { opacity: 1, y: 0, clearProps: 'willChange' });
+      if (line2Ref.current) gsap.set(line2Ref.current, { opacity: 1, y: 0, clearProps: 'willChange' });
+      if (subCopyRef.current) gsap.set(subCopyRef.current, { opacity: 1, y: 0, clearProps: 'willChange' });
+      const items = getSubCopyItems();
+      if (items.length) gsap.set(items, { opacity: 1, y: 0 });
       if (revealImgRef.current) {
-        revealImgRef.current.style.setProperty('--reveal', '130%');
-        gsap.set(revealImgRef.current, { opacity: 1, scale: 1, y: 0 });
+        gsap.set(revealImgRef.current, { opacity: 1, scale: 1, y: 0, clearProps: 'willChange' });
       }
       setStartH1(true);
       setStartH2(true);
       const headerEl = document.getElementById('header');
       if (headerEl) {
-        gsap.set(headerEl, { yPercent: 0, opacity: 1 });
+        gsap.set(headerEl, { y: 0, yPercent: 0, opacity: 1 });
       }
       lenisRef.current?.start();
       requestAnimationFrame(() => ScrollTrigger.refresh());
@@ -189,17 +202,42 @@ export default function Hero() {
       };
     }
 
+    // Stage initial hidden state cleanly on GPU-only properties (zero layout/mask thrash)
+    if (stageRef.current && !prefersReducedMotion) {
+      gsap.set(stageRef.current, {
+        scale: 1.038,
+        y: 18,
+        force3D: true,
+        willChange: 'transform',
+      });
+    }
+    if (introScrimRef.current) {
+      gsap.set(introScrimRef.current, {
+        opacity: prefersReducedMotion ? 0 : 0.72,
+        display: prefersReducedMotion ? 'none' : 'block',
+      });
+    }
     if (line1Ref.current) {
-      gsap.set(line1Ref.current, { opacity: 0, y: 28 });
+      gsap.set(line1Ref.current, { opacity: 0, y: prefersReducedMotion ? 0 : 22, force3D: true });
     }
     if (line2Ref.current) {
-      gsap.set(line2Ref.current, { opacity: 0, y: 28 });
+      gsap.set(line2Ref.current, { opacity: 0, y: prefersReducedMotion ? 0 : 18, force3D: true });
     }
     if (subCopyRef.current) {
-      gsap.set(subCopyRef.current, { opacity: 0, y: 20 });
+      gsap.set(subCopyRef.current, { opacity: 1 });
+      const items = getSubCopyItems();
+      if (items.length) {
+        gsap.set(items, { opacity: 0, y: prefersReducedMotion ? 0 : 14, force3D: true });
+      }
     }
     if (revealImgRef.current) {
-      gsap.set(revealImgRef.current, { opacity: 0, scale: 1.055, y: 44 });
+      gsap.set(revealImgRef.current, {
+        opacity: 0,
+        scale: prefersReducedMotion ? 1 : 1.045,
+        y: prefersReducedMotion ? 0 : 38,
+        force3D: true,
+        willChange: 'transform,opacity',
+      });
     }
 
     const startHeroIntro = () => {
@@ -207,91 +245,173 @@ export default function Hero() {
       introRunRef.current = true;
       hasHeroIntroPlayedOnce = true;
 
-      const revealObj = { reveal: 8 };
-      revealImgRef.current?.style.setProperty('--reveal', '8%');
-      tl = gsap.timeline({ delay: 0.06 });
-
-      // 1. Portrait mask sweep & depth settle (pure GPU transform + mask, no heavy blur filter)
-      tl.to(
-        revealObj,
-        {
-          reveal: 130,
-          duration: 2.05,
-          ease: 'power3.out',
-          onUpdate: () => {
-            revealImgRef.current?.style.setProperty('--reveal', `${revealObj.reveal}%`);
+      if (prefersReducedMotion) {
+        setSkipIntroAnim(true);
+        setStartH1(true);
+        setStartH2(true);
+        tl = gsap.timeline({
+          onComplete: () => {
+            lenisRef.current?.start();
+            ScrollTrigger.refresh();
           },
+        });
+        const targets = [
+          revealImgRef.current,
+          line1Ref.current,
+          line2Ref.current,
+          ...getSubCopyItems(),
+          document.getElementById('header'),
+        ].filter(Boolean);
+        tl.to(targets, { opacity: 1, duration: 0.28, ease: 'power2.out' }, 0);
+        return;
+      }
+
+      const subItems = getSubCopyItems();
+
+      tl = gsap.timeline({
+        onComplete: () => {
+          if (stageRef.current) {
+            gsap.set(stageRef.current, { clearProps: 'willChange,transform' });
+          }
+          if (introScrimRef.current) {
+            gsap.set(introScrimRef.current, { display: 'none' });
+          }
+          if (revealImgRef.current) {
+            gsap.set(revealImgRef.current, { clearProps: 'willChange' });
+          }
+          if (line1Ref.current) {
+            gsap.set(line1Ref.current, { clearProps: 'willChange' });
+          }
+          if (line2Ref.current) {
+            gsap.set(line2Ref.current, { clearProps: 'willChange' });
+          }
+          if (subCopyRef.current) {
+            gsap.set(subCopyRef.current, { clearProps: 'willChange' });
+          }
+          requestAnimationFrame(() => ScrollTrigger.refresh());
         },
-        0
-      )
-        .to(
+      });
+
+      // 1. Atmospheric obsidian scrim exhales into warm ember radiance in lockstep with 3D canvas dissolve
+      if (introScrimRef.current) {
+        tl.to(
+          introScrimRef.current,
+          {
+            opacity: 0,
+            duration: 0.96,
+            ease: 'power2.out',
+          },
+          0
+        );
+      }
+
+      // 2. Continuous Z-axis telephoto & upward settle — matches outgoing 3D camera drift vector
+      if (stageRef.current) {
+        tl.to(
+          stageRef.current,
+          {
+            scale: 1,
+            y: 0,
+            duration: 1.38,
+            ease: 'expo.out',
+            force3D: true,
+          },
+          0
+        );
+      }
+
+      // 3. Portrait emerges on pure GPU transform+opacity (zero per-frame mask re-rasterization)
+      if (revealImgRef.current) {
+        tl.to(
           revealImgRef.current,
           {
             opacity: 1,
             scale: 1,
             y: 0,
-            duration: 1.85,
+            duration: 1.45,
             ease: 'expo.out',
+            force3D: true,
           },
-          0
-        )
-        // 2. Primary headline ("SUTAN ARLIE") glides in & types
-        .call(() => setStartH1(true), undefined, 0.14)
-        .to(
+          0.16
+        );
+      }
+
+      // 4. Primary headline ("SUTAN ARLIE") glides in & types right as the 3D scene clears
+      tl.call(() => setStartH1(true), undefined, 0.26);
+      if (line1Ref.current) {
+        tl.to(
           line1Ref.current,
           {
             opacity: 1,
             y: 0,
-            duration: 1.25,
+            duration: 1.1,
             ease: 'expo.out',
+            force3D: true,
           },
-          0.14
-        )
-        // 3. Secondary headline ("FULL-STACK & AI") glides in & assembles
-        .call(() => setStartH2(true), undefined, 0.30)
-        .to(
+          0.26
+        );
+      }
+
+      // 5. Secondary headline ("FULL-STACK & AI") assembles seamlessly using pre-warmed particle cells
+      tl.call(() => setStartH2(true), undefined, 0.38);
+      if (line2Ref.current) {
+        tl.to(
           line2Ref.current,
           {
             opacity: 1,
             y: 0,
-            duration: 1.3,
+            duration: 1.1,
             ease: 'expo.out',
+            force3D: true,
           },
-          0.30
-        )
-        // 4. Right editorial sub-copy reveal
-        .to(
-          subCopyRef.current,
+          0.38
+        );
+      }
+
+      // 6. Top navigation bar glides softly into frame with restrained vertical travel
+      tl.call(
+        () => {
+          const headerEl = document.getElementById('header');
+          if (!headerEl) return;
+          gsap.fromTo(
+            headerEl,
+            { y: -12, yPercent: 0, opacity: 0 },
+            {
+              y: 0,
+              yPercent: 0,
+              opacity: 1,
+              duration: 1.0,
+              ease: 'expo.out',
+              overwrite: 'auto',
+              force3D: true,
+            }
+          );
+        },
+        undefined,
+        0.42
+      );
+
+      // 7. Right editorial sub-copy settles in with crisp rhythmic stagger
+      if (subItems.length) {
+        tl.to(
+          subItems,
           {
             opacity: 1,
             y: 0,
-            duration: 1.05,
+            duration: 0.95,
+            stagger: 0.09,
             ease: 'expo.out',
+            force3D: true,
           },
-          0.42
-        )
-        // 5. Top navigation bar settles down
-        .call(
-          () => {
-            const headerEl = document.getElementById('header');
-            if (!headerEl) return;
-            gsap.fromTo(
-              headerEl,
-              { yPercent: -40, opacity: 0 },
-              {
-                yPercent: 0,
-                opacity: 1,
-                duration: 1.15,
-                ease: 'expo.out',
-                onComplete: () => lenisRef.current?.start(),
-              }
-            );
-          },
-          undefined,
           0.48
         );
+      }
+
+      // 8. Unlock Lenis smooth scroll cleanly once the optical handoff is complete
+      tl.call(() => lenisRef.current?.start(), undefined, 0.76);
     };
 
+    window.addEventListener('preloader:handoff', startHeroIntro);
     window.addEventListener('preloader:complete', startHeroIntro);
     window.addEventListener('ppt:arrive', startHeroIntro);
 
@@ -299,9 +419,10 @@ export default function Hero() {
       if (!introRunRef.current) {
         startHeroIntro();
       }
-    }, 6200);
+    }, 9500);
 
     return () => {
+      window.removeEventListener('preloader:handoff', startHeroIntro);
       window.removeEventListener('preloader:complete', startHeroIntro);
       window.removeEventListener('ppt:arrive', startHeroIntro);
       clearTimeout(fallbackTimer);
@@ -309,17 +430,35 @@ export default function Hero() {
     };
   }, []);
 
-  // Scroll Scrub Scale & Blur
+  // Scroll Scrub Scale & Blur (keeps offscreen marquee paused & hidden at scrollY=0 for 60fps intro)
   useEffect(() => {
     if (!containerRef.current || !heroRef.current) return;
+
+    const marqueeEl = marqueeRef.current;
+    let marqueeActive = false;
+
+    const setMarqueeActive = (active: boolean) => {
+      if (!marqueeEl || active === marqueeActive) return;
+      marqueeActive = active;
+      marqueeEl.dataset.paused = active ? 'false' : 'true';
+      marqueeEl.style.visibility = active ? 'visible' : 'hidden';
+    };
+
+    if (marqueeEl) {
+      marqueeEl.dataset.paused = 'true';
+      marqueeEl.style.visibility = 'hidden';
+    }
 
     const tl = gsap.timeline({
       scrollTrigger: {
         trigger: heroRef.current,
         start: 'top top',
         end: 'bottom bottom',
-        scrub: true,
+        scrub: 0.35,
         invalidateOnRefresh: true,
+        onUpdate: (self) => {
+          setMarqueeActive(self.progress > 0.002 && self.progress < 0.998);
+        },
       },
     });
 
@@ -329,24 +468,29 @@ export default function Hero() {
         scale: 0.5,
         ease: 'power2.inOut',
         duration: 1,
+        force3D: true,
       },
       0
     );
 
-    if (marqueeRef.current) {
-      gsap.set(marqueeRef.current, {
-        filter: 'blur(24px)',
+    if (marqueeEl) {
+      gsap.set(marqueeEl, {
+        filter: 'blur(10px)',
         opacity: 0.35,
+        scale: 0.97,
+        force3D: true,
       });
       tl.to(
-        marqueeRef.current,
+        marqueeEl,
         {
           filter: 'blur(0px)',
           opacity: 1,
+          scale: 1,
           ease: 'power2.out',
-          duration: 0.18,
+          duration: 0.22,
+          force3D: true,
         },
-        0.32
+        0.28
       );
     }
 
@@ -356,9 +500,9 @@ export default function Hero() {
     };
   }, []);
 
-  // Mouse Parallax (Desktop > 1024px)
+  // Mouse Parallax (Desktop > 1024px) — runs on-demand only while Hero is in view & cursor is moving
   useEffect(() => {
-    let animId: number;
+    let animId = 0;
     if (
       typeof window === 'undefined' ||
       window.innerWidth <= 1024 ||
@@ -378,50 +522,72 @@ export default function Hero() {
       currentTextY: 0,
     };
 
-    const onMouseMove = (e: MouseEvent) => {
-      const normX = (e.clientX / window.innerWidth) * 2 - 1;
-      const normY = (e.clientY / window.innerHeight) * 2 - 1;
-      state.targetImgX = -(30 * normX);
-      state.targetTextX = -(12 * normX);
-      state.targetImgY = -(30 * normY);
-      state.targetTextY = -(12 * normY);
-    };
-
-    window.addEventListener('mousemove', onMouseMove);
-
     const tick = () => {
-      state.currentImgX += (state.targetImgX - state.currentImgX) * 0.08;
-      state.currentTextX += (state.targetTextX - state.currentTextX) * 0.08;
-      state.currentImgY += (state.targetImgY - state.currentImgY) * 0.08;
-      state.currentTextY += (state.targetTextY - state.currentTextY) * 0.08;
+      animId = 0;
+      if (window.scrollY > window.innerHeight * 2.6) {
+        return;
+      }
+
+      const dImgX = state.targetImgX - state.currentImgX;
+      const dImgY = state.targetImgY - state.currentImgY;
+      const dTextX = state.targetTextX - state.currentTextX;
+      const dTextY = state.targetTextY - state.currentTextY;
+
+      state.currentImgX += dImgX * 0.08;
+      state.currentImgY += dImgY * 0.08;
+      state.currentTextX += dTextX * 0.08;
+      state.currentTextY += dTextY * 0.08;
 
       if (imgParallaxRef.current) {
         gsap.set(imgParallaxRef.current, {
           x: state.currentImgX,
           y: state.currentImgY,
+          force3D: true,
         });
       }
       if (textParallaxRef.current) {
         gsap.set(textParallaxRef.current, {
           x: state.currentTextX,
           y: state.currentTextY,
+          force3D: true,
         });
       }
-      animId = requestAnimationFrame(tick);
+
+      if (
+        Math.abs(dImgX) > 0.05 ||
+        Math.abs(dImgY) > 0.05 ||
+        Math.abs(dTextX) > 0.05 ||
+        Math.abs(dTextY) > 0.05
+      ) {
+        animId = requestAnimationFrame(tick);
+      }
     };
 
-    animId = requestAnimationFrame(tick);
+    const onMouseMove = (e: MouseEvent) => {
+      if (window.scrollY > window.innerHeight * 2.6) return;
+      const normX = (e.clientX / window.innerWidth) * 2 - 1;
+      const normY = (e.clientY / window.innerHeight) * 2 - 1;
+      state.targetImgX = -(30 * normX);
+      state.targetTextX = -(12 * normX);
+      state.targetImgY = -(30 * normY);
+      state.targetTextY = -(12 * normY);
+      if (!animId) {
+        animId = requestAnimationFrame(tick);
+      }
+    };
+
+    window.addEventListener('mousemove', onMouseMove, { passive: true });
     return () => {
       window.removeEventListener('mousemove', onMouseMove);
-      cancelAnimationFrame(animId);
+      if (animId) cancelAnimationFrame(animId);
     };
   }, []);
 
   return (
-    <section ref={heroRef} className="relative w-screen h-[300vh]" id="hero">
+    <section ref={heroRef} className="relative w-full h-[300vh]" id="hero">
       <div
         ref={containerRef}
-        className="w-screen h-screen sticky top-0 flex justify-between items-center hero-container px-[4vw] z-2 max-[1025px]:px-[5vw] max-[1025px]:items-start max-[1025px]:pt-[30vw] overflow-hidden"
+        className="w-full h-screen sticky top-0 hero-container z-2 overflow-hidden"
         style={{
           backgroundColor: '#180d08',
           backgroundImage: `
@@ -432,96 +598,115 @@ export default function Hero() {
           `,
         }}
       >
+        {/* Obsidian-to-Ember Atmospheric Scrim — dissolves smoothly in lockstep with Preloader Act 4 */}
         <div
-          ref={textParallaxRef}
-          className="w-full h-fit flex justify-between relative z-10 pointer-events-none max-[1025px]:flex-col max-[1025px]:gap-8"
-        >
-          <div className="w-[42vw] max-w-[520px] max-[1025px]:w-[65%] max-md:w-full flex flex-col gap-1 pointer-events-auto select-none">
-            <div
-              ref={line1Ref}
-              className="w-full h-[110px] sm:h-[130px] md:h-[150px] lg:h-[170px] opacity-0 will-change-[transform,opacity]"
-            >
-              <TechText
-                text="SUTAN ARLIE"
-                fontWeight={700}
-                fontSize={135}
-                align="left"
-                color="#ffffff"
-                accentColor="#F0640D"
-                reveal="letter"
-                dashLength={4}
-                dashGap={2}
-                specks={16}
-                intro={skipIntroAnim ? 'none' : startH1 ? 'type' : 'none'}
-                introDuration={1.45}
-                clickKick
-                draggable
-                sweep
-                labels
-              />
-            </div>
-            <div
-              ref={line2Ref}
-              className="w-full h-[55px] sm:h-[65px] md:h-[80px] lg:h-[95px] opacity-0 will-change-[transform,opacity]"
-            >
-              <TechText
-                text="FULL-STACK & AI"
-                fontWeight={600}
-                fontSize={75}
-                align="left"
-                color="#ffffff"
-                accentColor="#F0640D"
-                reveal="letter"
-                dashLength={4}
-                dashGap={2}
-                specks={12}
-                intro={skipIntroAnim ? 'none' : startH2 ? 'assemble' : 'none'}
-                introDuration={1.65}
-                clickKick
-                draggable
-                sweep
-                labels
-              />
-            </div>
-          </div>
-          <div
-            ref={subCopyRef}
-            className="w-[12%] min-w-[140px] flex flex-col justify-between text-end text-[1.25vw] leading-[1.15] py-[2vw] max-[1025px]:w-[50%] max-[1025px]:text-[3.5vw] max-[1025px]:text-start max-[1025px]:flex-col-reverse max-md:text-[4.5vw] max-md:gap-[7vw] max-[1025px]:gap-20 max-md:py-0 will-change-[transform,opacity]"
-          >
-            <p className="text-white">
-              Scalable Web &
-              <br />
-              AI Systems
-            </p>
-            <p className="text-white">
-              Full-Stack &
-              <br />
-              <span className="whitespace-nowrap">Software Engineer</span>
-            </p>
-          </div>
-        </div>
+          ref={introScrimRef}
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-[1] bg-[#050505] opacity-0"
+        />
 
+        {/* Inner Depth Stage — owns intro telephoto settle without colliding with ScrollTrigger scale */}
         <div
-          ref={revealImgRef}
-          className="absolute bottom-[-64%] left-1/2 translate-x-[-49.5%] size-[180%] z-0 max-[1025px]:w-full max-[1025px]:translate-x-[-40%] max-md:w-[160%] max-md:top-auto max-md:bottom-[-30%] max-md:h-auto max-md:translate-x-[-40%] hero-av-img hero-mask-reveal opacity-0"
+          ref={stageRef}
+          className="relative z-[2] w-full h-full flex justify-between items-center px-[4vw] max-[1025px]:px-[5vw] max-[1025px]:items-start max-[1025px]:pt-[30vw]"
         >
-          <div ref={imgParallaxRef} className="w-full h-full">
-            <Image
-              src="/hero-bg-full-img.webp"
-              alt="Johann Portrait"
-              width={1142}
-              height={1378}
-              priority
-              loading="eager"
-              className="w-full h-full object-contain select-none pointer-events-none"
-              draggable={false}
-            />
+          <div
+            ref={textParallaxRef}
+            className="w-full h-fit flex justify-between relative z-10 pointer-events-none max-[1025px]:flex-col max-[1025px]:gap-8"
+          >
+            <div className="w-[42vw] max-w-[520px] max-[1025px]:w-[65%] max-md:w-full flex flex-col gap-1 pointer-events-auto select-none">
+              <div
+                ref={line1Ref}
+                className="w-full h-[110px] sm:h-[130px] md:h-[150px] lg:h-[170px] opacity-0 will-change-[transform,opacity]"
+              >
+                <TechText
+                  text="SUTAN ARLIE"
+                  fontWeight={700}
+                  fontSize={135}
+                  align="left"
+                  color="#ffffff"
+                  accentColor="#F0640D"
+                  reveal="letter"
+                  dashLength={4}
+                  dashGap={2}
+                  specks={16}
+                  intro={skipIntroAnim ? 'none' : startH1 ? 'type' : 'none'}
+                  introDuration={1.25}
+                  introDelay={0.02}
+                  paused={!skipIntroAnim && !startH1}
+                  clickKick
+                  draggable
+                  sweep
+                  labels
+                />
+              </div>
+              <div
+                ref={line2Ref}
+                className="w-full h-[55px] sm:h-[65px] md:h-[80px] lg:h-[95px] opacity-0 will-change-[transform,opacity]"
+              >
+                <TechText
+                  text="FULL-STACK & AI"
+                  fontWeight={600}
+                  fontSize={75}
+                  align="left"
+                  color="#ffffff"
+                  accentColor="#F0640D"
+                  reveal="letter"
+                  dashLength={4}
+                  dashGap={2}
+                  specks={12}
+                  intro={skipIntroAnim ? 'none' : startH2 ? 'assemble' : 'none'}
+                  introDuration={1.35}
+                  introDelay={0.02}
+                  paused={!skipIntroAnim && !startH2}
+                  prewarmAssemble={!skipIntroAnim}
+                  clickKick
+                  draggable
+                  sweep
+                  labels
+                />
+              </div>
+            </div>
+            <div
+              ref={subCopyRef}
+              className="w-[12%] min-w-[140px] flex flex-col justify-between text-end text-[1.25vw] leading-[1.15] py-[2vw] max-[1025px]:w-[50%] max-[1025px]:text-[3.5vw] max-[1025px]:text-start max-[1025px]:flex-col-reverse max-md:text-[4.5vw] max-md:gap-[7vw] max-[1025px]:gap-20 max-md:py-0 will-change-[transform,opacity]"
+            >
+              <p className="text-white">
+                Scalable Web &
+                <br />
+                AI Systems
+              </p>
+              <p className="text-white">
+                Full-Stack &
+                <br />
+                <span className="whitespace-nowrap">Software Engineer</span>
+              </p>
+            </div>
+          </div>
+
+          <div
+            ref={revealImgRef}
+            className="absolute bottom-[-64%] left-1/2 translate-x-[-49.5%] size-[180%] z-0 max-[1025px]:w-full max-[1025px]:translate-x-[-40%] max-md:w-[160%] max-md:top-auto max-md:bottom-[-30%] max-md:h-auto max-md:translate-x-[-40%] hero-av-img opacity-0"
+          >
+            <div ref={imgParallaxRef} className="w-full h-full">
+              <Image
+                src="/hero-bg-full-img.webp"
+                alt="Johann Portrait"
+                width={1142}
+                height={1378}
+                priority
+                loading="eager"
+                className="w-full h-full object-contain select-none pointer-events-none"
+                draggable={false}
+              />
+            </div>
           </div>
         </div>
       </div>
 
       <div
         ref={marqueeRef}
+        data-paused="true"
         className="absolute inset-0 w-full h-full bg-[#070707]"
       >
         <div className="w-full h-screen sticky top-0 px-[4vw] flex justify-between overflow-hidden">

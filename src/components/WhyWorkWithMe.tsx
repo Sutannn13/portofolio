@@ -95,11 +95,13 @@ export default function WhyWorkWithMe() {
       {
         opacity: 1,
         yPercent: 0,
-        stagger: 0.05,
-        ease: 'power2.out',
+        duration: 0.75,
+        stagger: 0.08,
+        ease: 'power3.out',
         scrollTrigger: {
           trigger: '#work-with-me',
-          start: 'top top',
+          start: 'top 78%',
+          once: true,
         },
       }
     );

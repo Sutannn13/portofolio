@@ -5,6 +5,7 @@ import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import Copy from './Copy';
 import { StackRevealCard } from '@/components/ui/stack-reveal-card';
+import { getPortfolioSlideProgress } from './AwardWinningWork';
 
 if (typeof window !== 'undefined') {
   gsap.registerPlugin(ScrollTrigger);
@@ -86,8 +87,13 @@ const SERVICES: readonly ServicePillar[] = [
 ];
 
 type LenisLike = {
-  scrollTo?: (target: number | HTMLElement, opts?: { duration?: number }) => void;
+  scrollTo?: (
+    target: number | HTMLElement,
+    opts?: { duration?: number; easing?: (t: number) => number }
+  ) => void;
 };
+
+const smoothOutQuart = (t: number) => 1 - Math.pow(1 - t, 4);
 
 function getLenis(): LenisLike | undefined {
   return (window as unknown as { lenis?: LenisLike }).lenis;
@@ -231,10 +237,10 @@ export default function Services() {
     const lenis = getLenis();
 
     if (trigger && projectCount > 1) {
-      const progress = projectIndex / (projectCount - 1);
+      const progress = getPortfolioSlideProgress(projectIndex, projectCount);
       const targetY = trigger.start + progress * (trigger.end - trigger.start);
       if (lenis && typeof lenis.scrollTo === 'function') {
-        lenis.scrollTo(targetY, { duration: 1.05 });
+        lenis.scrollTo(targetY, { duration: 1.05, easing: smoothOutQuart });
       } else {
         window.scrollTo({ top: targetY, behavior: 'smooth' });
       }
@@ -244,7 +250,7 @@ export default function Services() {
     const portfolioEl = document.getElementById('portfolio');
     if (portfolioEl) {
       if (lenis && typeof lenis.scrollTo === 'function') {
-        lenis.scrollTo(portfolioEl, { duration: 0.95 });
+        lenis.scrollTo(portfolioEl, { duration: 0.95, easing: smoothOutQuart });
       } else {
         portfolioEl.scrollIntoView({ behavior: 'smooth' });
       }
@@ -262,7 +268,7 @@ export default function Services() {
         const targetY = trigger.start + progress * (trigger.end - trigger.start);
         const lenis = getLenis();
         if (lenis && typeof lenis.scrollTo === 'function') {
-          lenis.scrollTo(targetY, { duration: 0.75 });
+          lenis.scrollTo(targetY, { duration: 0.85, easing: smoothOutQuart });
         } else {
           window.scrollTo({ top: targetY, behavior: 'smooth' });
         }
@@ -434,6 +440,7 @@ export default function Services() {
         <div className="mt-8 sm:mt-11">
           <div
             ref={railRef}
+            data-lenis-prevent-horizontal
             className="services-swipe-rail flex snap-x snap-mandatory gap-4 overflow-x-auto scroll-px-[5vw] pl-[max(5vw,env(safe-area-inset-left))] pr-[max(5vw,env(safe-area-inset-right))] pb-4 sm:gap-5"
             role="region"
             aria-label="Engineering stack cards"

@@ -71,14 +71,16 @@ export default function Preloader({ onComplete }: PreloaderProps) {
   const [done, setDone] = useState(skip);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const backdropRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const veilRef = useRef<HTMLDivElement | null>(null);
+  const emberBridgeRef = useRef<HTMLDivElement | null>(null);
   const captionOneRef = useRef<HTMLDivElement | null>(null);
   const captionTwoRef = useRef<HTMLDivElement | null>(null);
 
   const lenis = useLenis();
   const lenisRef = useRef(lenis);
   const completeRef = useRef(onComplete);
+  const handoffRef = useRef(skip);
   const unlockedRef = useRef(skip);
 
   useEffect(() => {
@@ -93,7 +95,14 @@ export default function Preloader({ onComplete }: PreloaderProps) {
   }, [onComplete]);
 
   useEffect(() => {
+    const dispatchHandoff = () => {
+      if (handoffRef.current) return;
+      handoffRef.current = true;
+      window.dispatchEvent(new CustomEvent('preloader:handoff'));
+    };
+
     const dispatchComplete = () => {
+      dispatchHandoff();
       if (unlockedRef.current) return;
       unlockedRef.current = true;
       hasPlayedOnce = true;
@@ -124,8 +133,8 @@ export default function Preloader({ onComplete }: PreloaderProps) {
       const ctx = gsap.context(() => {
         gsap.to(rootRef.current, {
           opacity: 0,
-          duration: 0.3,
-          delay: 0.25,
+          duration: 0.32,
+          delay: 0.2,
           ease: 'power2.out',
           onStart: () => {
             dispatchComplete();
@@ -642,14 +651,45 @@ export default function Preloader({ onComplete }: PreloaderProps) {
 
     gsap.set(captionOneRef.current, { autoAlpha: 0, y: 12 });
     gsap.set(captionTwoRef.current, { autoAlpha: 0, y: 12 });
-    gsap.set(veilRef.current, { yPercent: 105, opacity: 1 });
+    gsap.set(emberBridgeRef.current, { opacity: 0, scale: 1.03 });
+    gsap.set(canvasRef.current, { opacity: 1, scale: 1, y: 0 });
 
-    // --- 5.0-SECOND CINEMA 4D MASTER TIMELINE ---
+    // Pre-compile all Three.js shaders (including Act 3 WELCOME) while the #050505 backdrop
+    // still covers the viewport so Act 1 & Act 3 have zero shader-compile stutter.
+    act3Main.visible = true;
+    act3Refl.visible = true;
+    renderer.compile(scene, camera);
+    act3Main.visible = false;
+    act3Refl.visible = false;
+
+    let stopRenderLoop = false;
+    let firstFrameRendered = false;
+    let unmountTimer: number | undefined;
+    let idleHandle: number | undefined;
+
+    // --- 5.26-SECOND CINEMA 4D MASTER TIMELINE (starts cleanly right after first rendered frame) ---
     const tl = gsap.timeline({
+      paused: true,
       onComplete: () => {
+        stopRenderLoop = true;
         dispatchComplete();
         lenisRef.current?.start();
-        setDone(true);
+        if (rootRef.current) {
+          rootRef.current.style.visibility = 'hidden';
+        }
+        // Defer unmount & WebGL resource disposal until Hero's choreographed entrance finishes
+        // so renderer.dispose() never competes with the 60fps portrait & typography reveal.
+        const scheduleDispose = () => {
+          const ric = (window as Window & {
+            requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+          }).requestIdleCallback;
+          if (ric) {
+            idleHandle = ric(() => setDone(true), { timeout: 600 });
+          } else {
+            setDone(true);
+          }
+        };
+        unmountTimer = window.setTimeout(scheduleDispose, 1550);
       },
     });
 
@@ -901,65 +941,122 @@ export default function Preloader({ onComplete }: PreloaderProps) {
         welcomeStart + 0.26
       );
 
-    // ACT 4 (4.20s -> 5.00s): True 3D Camera Dolly Fly-Through + Warm Ember Veil Reveal into Hero
-    const exitAt = 4.2;
+    // ACT 4 (4.18s -> 5.24s): Continuous Optical Z-Axis Dissolve into Hero Stage
+    // Eliminates the dead empty-orange veil pause: as the 3D obsidian studio glides forward
+    // and thins, the real Hero stage rises directly behind it in one unbroken breath.
+    const exitAt = 4.18;
 
     tl.to(
       captionTwoRef.current,
-      { autoAlpha: 0, y: -12, duration: 0.22, ease: 'power2.in' },
+      { autoAlpha: 0, y: 8, duration: 0.28, ease: 'power2.out' },
       exitAt
     )
+      // Smooth cinema push-in toward WELCOME (restrained FOV shift keeps optical lines natural)
       .to(
         camState,
         {
           x: 0,
-          y: 0.52,
-          z: 0.22,
+          y: 0.62,
+          z: 2.35,
           lookX: 0,
-          lookY: 0.52,
-          fov: 64,
-          duration: 0.5,
-          ease: 'expo.in',
+          lookY: 0.56,
+          fov: 46,
+          duration: 0.86,
+          ease: 'power2.inOut',
         },
         exitAt
       )
-      // Warm ember transitional veil sweeps up as camera flies through WELCOME, melting into Hero!
+      // Gentle buoyancy lift on WELCOME + arch as the 3D scene exhales
       .to(
-        veilRef.current,
+        [act3Main.position, act3Refl.position],
         {
-          yPercent: 0,
-          duration: 0.32,
-          ease: 'power3.inOut',
+          y: 0.12,
+          duration: 0.82,
+          ease: 'power2.inOut',
         },
-        exitAt + 0.18
+        exitAt + 0.04
       )
+      // Warm ember specular bloom kisses WELCOME bevels right into Hero's ember horizon
+      .to(
+        emberLight,
+        {
+          intensity: 17,
+          duration: 0.34,
+          ease: 'sine.out',
+        },
+        exitAt + 0.04
+      )
+      .to(
+        emberLight,
+        {
+          intensity: 0,
+          duration: 0.44,
+          ease: 'power2.inOut',
+        },
+        exitAt + 0.38
+      )
+      // Begin Hero stage choreography the exact moment the 3D obsidian canvas starts thinning
       .call(
         () => {
-          dispatchComplete();
+          dispatchHandoff();
         },
         [],
-        exitAt + 0.26
+        exitAt + 0.14
       )
+      // Single GPU-only optical dissolve of the 3D canvas directly into the Hero behind it
+      // Shares the subtle upward-forward drift vector with Hero's incoming stage for continuous camera motion
       .to(
-        rootRef.current,
+        canvasRef.current,
         {
           opacity: 0,
-          duration: 0.36,
-          ease: 'power2.out',
+          scale: 1.075,
+          y: -14,
+          duration: 0.82,
+          ease: 'power3.inOut',
+          force3D: true,
         },
-        exitAt + 0.44
+        exitAt + 0.14
       )
+      // Soft atmospheric ember-horizon breath peaking at dissolve midpoint (never hides the Hero)
+      .to(
+        emberBridgeRef.current,
+        {
+          opacity: 0.22,
+          scale: 1,
+          duration: 0.36,
+          ease: 'sine.out',
+          force3D: true,
+        },
+        exitAt + 0.22
+      )
+      .to(
+        emberBridgeRef.current,
+        {
+          opacity: 0,
+          duration: 0.46,
+          ease: 'power2.out',
+          force3D: true,
+        },
+        exitAt + 0.58
+      )
+      // Freeze WebGL render loop the exact instant the canvas reaches opacity 0 & unlock scroll
       .call(
         () => {
+          stopRenderLoop = true;
+          if (canvasRef.current) {
+            canvasRef.current.style.visibility = 'hidden';
+          }
+          dispatchComplete();
           lenisRef.current?.start();
         },
         [],
-        exitAt + 0.52
+        exitAt + 0.96
       );
 
     // --- 60fps Render Loop ---
     let rafId = 0;
     const syncAndRender = () => {
+      if (stopRenderLoop) return;
       // Sync coin 4-axis rig (main + mirrored floor reflection)
       coinMain.travel.position.x = coinState.x;
       coinRefl.travel.position.x = coinState.x;
@@ -992,6 +1089,14 @@ export default function Preloader({ onComplete }: PreloaderProps) {
       camera.lookAt(camState.lookX, camState.lookY, camState.lookZ);
 
       renderer.render(scene, camera);
+      if (!firstFrameRendered) {
+        firstFrameRendered = true;
+        // Canvas now paints opaque #050505; hide static SSR backdrop and begin timeline from exact t=0
+        if (backdropRef.current) {
+          backdropRef.current.style.display = 'none';
+        }
+        tl.play(0);
+      }
       rafId = window.requestAnimationFrame(syncAndRender);
     };
     syncAndRender();
@@ -1011,6 +1116,9 @@ export default function Preloader({ onComplete }: PreloaderProps) {
     return () => {
       window.cancelAnimationFrame(rafId);
       window.removeEventListener('resize', onResize);
+      if (unmountTimer !== undefined) window.clearTimeout(unmountTimer);
+      const cic = (window as Window & { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback;
+      if (idleHandle !== undefined && cic) cic(idleHandle);
       tl.kill();
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());
@@ -1025,21 +1133,29 @@ export default function Preloader({ onComplete }: PreloaderProps) {
   return (
     <div
       ref={rootRef}
-      className="preloader-root fixed inset-0 h-[100dvh] z-[9999] bg-[#060606] pointer-events-none select-none overflow-hidden"
+      className="preloader-root fixed inset-0 h-[100dvh] z-[9999] pointer-events-none select-none overflow-hidden"
       aria-hidden="true"
     >
-      {/* Real-time Three.js WebGL Physical 3D Studio Canvas */}
-      <canvas ref={canvasRef} className="block h-full w-full" />
+      {/* Solid #050505 SSR/fallback backdrop; removed on first WebGL frame so Act 4 dissolves directly to Hero */}
+      <div ref={backdropRef} className="pointer-events-none absolute inset-0 z-0 bg-[#050505]" />
 
-      {/* Warm Ember Transitional Veil — bridges the 3D fly-through seamlessly into the Hero orange gradient */}
+      {/* Real-time Three.js WebGL Physical 3D Studio Canvas */}
+      <canvas ref={canvasRef} className="relative z-10 block h-full w-full will-change-[transform,opacity]" />
+
+      {/* Subtle Warm Ember-Horizon Atmospheric Breath bridging obsidian -> ember luminance */}
       <div
-        ref={veilRef}
-        className="pointer-events-none absolute inset-0 z-20 will-change-transform bg-gradient-to-b from-[#070707] via-[#7A1C08] to-[#F0640D]"
-        style={{ transform: 'translateY(105%)' }}
+        ref={emberBridgeRef}
+        className="pointer-events-none absolute inset-0 z-15 opacity-0 will-change-[transform,opacity]"
+        style={{
+          backgroundImage: `
+            radial-gradient(62% 52% at 50% 48%, rgba(240, 100, 13, 0.55) 0%, rgba(176, 18, 5, 0.24) 48%, rgba(24, 13, 8, 0) 80%),
+            radial-gradient(50% 44% at 88% 10%, rgba(240, 100, 13, 0.35) 0%, rgba(240, 100, 13, 0) 70%)
+          `,
+        }}
       />
 
       {/* Minimal Restraint HUD Captions (no clutter, no fake telemetry) */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-10 z-10 flex justify-center px-6 sm:bottom-12">
+      <div className="pointer-events-none absolute inset-x-0 bottom-10 z-20 flex justify-center px-6 sm:bottom-12">
         <div
           ref={captionOneRef}
           data-pl-caption="one"

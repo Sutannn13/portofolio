@@ -101,9 +101,30 @@ body {
   background: #050505;
 }
 
+html.lenis,
+html.lenis body {
+  height: auto;
+}
+
+.lenis.lenis-smooth {
+  scroll-behavior: auto !important;
+}
+
+.lenis [data-lenis-prevent],
+.lenis [data-lenis-prevent-wheel],
+.lenis [data-lenis-prevent-touch],
+.lenis [data-lenis-prevent-vertical],
+.lenis [data-lenis-prevent-horizontal] {
+  overscroll-behavior: contain;
+}
+
+.lenis.lenis-smooth iframe {
+  pointer-events: none;
+}
+
 body {
-  width: 100vw;
-  overflow-x: hidden;
+  width: 100%;
+  overflow-x: clip;
 }
 
 /* lenis only preventDefaults wheel/touch on stop(); viewport overflow also blocks keyboard/native user scroll
@@ -302,6 +323,13 @@ html.lenis.lenis-stopped {
 .marquee-3 {
   will-change: transform;
   animation: 20s linear infinite marquee-scroll-y;
+}
+
+/* Pause background Hero marquee columns while fully covered at scrollY=0 */
+[data-paused='true'] .marquee-1,
+[data-paused='true'] .marquee-2,
+[data-paused='true'] .marquee-3 {
+  animation-play-state: paused;
 }
 
 @keyframes marquee-scroll-y-3 {

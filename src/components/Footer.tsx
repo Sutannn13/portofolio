@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import gsap from 'gsap';
@@ -66,7 +66,8 @@ export default function Footer() {
           trigger: footerRef.current,
           start: 'top 60%',
           end: 'bottom bottom',
-          scrub: true,
+          scrub: 0.45,
+          invalidateOnRefresh: true,
         },
       }
     );

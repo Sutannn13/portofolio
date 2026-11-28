@@ -47,7 +47,6 @@ const AWARDS: AwardItem[] = [
 
 
 export default function Awards() {
-  const imageBoxRef = useRef<HTMLDivElement | null>(null);
   const imageContainerRef = useRef<HTMLDivElement | null>(null);
   const imagesRef = useRef<(HTMLDivElement | null)[]>([]);
   const rowsRef = useRef<(HTMLDivElement | null)[]>([]);
@@ -56,6 +55,7 @@ export default function Awards() {
   const reducedMotion = useRef(false);
   const activeHoverIndex = useRef<number | null>(null);
   const lastMousePos = useRef<{ x: number; y: number } | null>(null);
+  const isPointerInList = useRef(false);
 
   useEffect(() => {
     const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -172,7 +172,9 @@ export default function Awards() {
   useEffect(() => {
     const onMouseMove = (e: MouseEvent) => {
       lastMousePos.current = { x: e.clientX, y: e.clientY };
-      checkHoverRow(e.clientX, e.clientY);
+      if (isPointerInList.current) {
+        checkHoverRow(e.clientX, e.clientY);
+      }
     };
     window.addEventListener('mousemove', onMouseMove, { passive: true });
     return () => window.removeEventListener('mousemove', onMouseMove);
@@ -180,7 +182,7 @@ export default function Awards() {
 
   useEffect(() => {
     const onScroll = () => {
-      if (lastMousePos.current) {
+      if (isPointerInList.current && lastMousePos.current) {
         checkHoverRow(lastMousePos.current.x, lastMousePos.current.y);
       }
     };
@@ -202,6 +204,7 @@ export default function Awards() {
 
           <div
             onMouseEnter={() => {
+              isPointerInList.current = true;
               if (imageContainerRef.current) {
                 gsap.to(imageContainerRef.current, {
                   opacity: 1,
@@ -211,6 +214,7 @@ export default function Awards() {
               }
             }}
             onMouseLeave={() => {
+              isPointerInList.current = false;
               activeHoverIndex.current = null;
               if (imageContainerRef.current) {
                 gsap.to(imageContainerRef.current, {

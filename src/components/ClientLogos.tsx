@@ -34,13 +34,23 @@ export default function ClientLogos() {
       const count = items.length;
       if (count === 0) return;
 
+      const reducedMotion =
+        typeof window !== 'undefined' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      if (reducedMotion) {
+        gsap.set(items, { opacity: 0 });
+        return;
+      }
+
       const tl = gsap.timeline({
         defaults: { ease: 'none' },
         scrollTrigger: {
           trigger: sectionRef.current,
           start: 'top 20%',
           end: 'bottom center',
-          scrub: true,
+          scrub: 0.45,
+          invalidateOnRefresh: true,
         },
       });
 

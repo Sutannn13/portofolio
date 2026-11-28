@@ -58,6 +58,9 @@ export interface TechTextProps {
   clickKick?: boolean;
   intro?: 'none' | 'type' | 'assemble' | 'metrics';
   introDuration?: number;
+  introDelay?: number;
+  paused?: boolean;
+  prewarmAssemble?: boolean;
   guides?: boolean;
   className?: string;
   style?: CSSProperties;
@@ -121,6 +124,9 @@ const TechText = ({
   clickKick = true,
   intro = 'none',
   introDuration = 2,
+  introDelay = INTRO_DELAY,
+  paused = false,
+  prewarmAssemble = false,
   guides = false,
   className = '',
   style
@@ -157,6 +163,9 @@ const TechText = ({
       clickKick,
       intro,
       introDuration,
+      introDelay,
+      paused,
+      prewarmAssemble,
       guides
     };
     wakeRef.current();
@@ -194,6 +203,8 @@ const TechText = ({
     let introducing = false;
     let fontsReady = !document.fonts;
     let guideAlpha = 0;
+    let prewarmTimer = 0;
+    let warmedLayoutKey = '';
     const kicks: Kick[] = [];
     const press = { x: 0, y: 0, time: 0, index: -1 };
     const pointer = { x: 0, y: 0, inside: false };
@@ -236,7 +247,7 @@ const TechText = ({
       const image = document.createElement('canvas');
       image.width = Math.max(1, Math.ceil(w * dpr));
       image.height = Math.max(1, Math.ceil(h * dpr));
-      const c = image.getContext('2d');
+      const c = image.getContext('2d', !stroke && (s.intro === 'assemble' || s.prewarmAssemble) ? { willReadFrequently: true } : undefined);
       if (!c) return { image, left, top };
       c.setTransform(dpr, 0, 0, dpr, -left * dpr, -top * dpr);
       setFont(c, s, view.size);
@@ -765,6 +776,26 @@ const TechText = ({
       const view = ensureLayout(s, ink);
       const damping = 2 * Math.sqrt(SPRING) * (1 - clamp01(s.bounce) * 0.96);
 
+      // While paused (e.g. hidden behind the 3D preloader), keep sprites ready,
+      // optionally pre-warm assemble particle cells off the critical reveal path,
+      // clear the canvas to avoid any 1-frame flash, and do not spin an idle rAF loop.
+      if (s.paused) {
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        if (s.prewarmAssemble && fontsReady && warmedLayoutKey !== layoutKey && !prewarmTimer) {
+          const targetKey = layoutKey;
+          prewarmTimer = window.setTimeout(() => {
+            prewarmTimer = 0;
+            if (!alive || layoutKey !== targetKey || !word) return;
+            warmedLayoutKey = targetKey;
+            for (const glyph of glyphs) {
+              ensureCells(glyph, word);
+            }
+          }, 850);
+        }
+        return;
+      }
+
       if (s.intro !== introKind) {
         introKind = s.intro;
         introClock = 0;
@@ -773,7 +804,7 @@ const TechText = ({
       }
       const introOn = introKind !== 'none' && !reducedMotion && glyphs.length > 0;
       if (introOn && fontsReady) introClock += dt;
-      const progress = introOn ? clamp01((introClock - INTRO_DELAY) / Math.max(0.3, s.introDuration)) : 1;
+      const progress = introOn ? clamp01((introClock - s.introDelay) / Math.max(0.3, s.introDuration)) : 1;
       introducing = introOn && progress < 1;
       if (!introOn || progress >= 1) introDone = true;
 
@@ -1063,6 +1094,7 @@ const TechText = ({
     return () => {
       alive = false;
       cancelAnimationFrame(raf);
+      if (prewarmTimer) window.clearTimeout(prewarmTimer);
       wakeRef.current = () => {};
       resizeObserver.disconnect();
       intersectionObserver.disconnect();

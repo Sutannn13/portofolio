@@ -18,6 +18,7 @@ export default function Header() {
   const headerRef = useRef<HTMLElement | null>(null);
   const navGetInTouchRef = useRef<HTMLDivElement | null>(null);
   const lastScrollY = useRef(0);
+  const scrolledRef = useRef(false);
   const isHidden = useRef(false);
   const reducedMotion = useRef(false);
   const isInGetInTouchSection = useRef(false);
@@ -75,7 +76,11 @@ export default function Header() {
 
     const onScroll = () => {
       const curY = window.scrollY;
-      setIsScrolled(curY > 0.4 * window.innerHeight);
+      const nextScrolled = curY > 0.4 * window.innerHeight;
+      if (nextScrolled !== scrolledRef.current) {
+        scrolledRef.current = nextScrolled;
+        setIsScrolled(nextScrolled);
+      }
 
       if (curY <= 12 && isHidden.current && headerRef.current) {
         isHidden.current = false;
@@ -83,15 +88,24 @@ export default function Header() {
           yPercent: 0,
           duration: 0.4,
           ease: 'power3.out',
+          overwrite: 'auto',
         });
-      } else if (!reducedMotion.current && headerRef.current) {
-        const dy = curY - lastScrollY.current;
+        lastScrollY.current = curY;
+        return;
+      }
+
+      const dy = curY - lastScrollY.current;
+      // Ignore sub-4px inertial micro-jitter so direction reversals stay steady
+      if (Math.abs(dy) < 4) return;
+
+      if (!reducedMotion.current && headerRef.current) {
         if (dy > 0 && curY > 12 && !isHidden.current) {
           isHidden.current = true;
           gsap.to(headerRef.current, {
             yPercent: -100,
             duration: 0.5,
             ease: 'power3.out',
+            overwrite: 'auto',
           });
         } else if (dy < 0 && isHidden.current) {
           isHidden.current = false;
@@ -99,11 +113,11 @@ export default function Header() {
             yPercent: 0,
             duration: 0.5,
             ease: 'power3.out',
+            overwrite: 'auto',
           });
         }
       }
       lastScrollY.current = curY;
-      checkGetInTouchVisibility();
     };
 
     let st: ScrollTrigger | null = null;
@@ -143,7 +157,9 @@ export default function Header() {
       if (headerRef.current) {
         gsap.set(headerRef.current, { yPercent: 0, opacity: 1 });
       }
-      setIsScrolled(window.scrollY > 0.4 * window.innerHeight);
+      const nextScrolled = window.scrollY > 0.4 * window.innerHeight;
+      scrolledRef.current = nextScrolled;
+      setIsScrolled(nextScrolled);
       isInGetInTouchSection.current = false;
       fadeGetInTouch(true);
       requestAnimationFrame(() => ScrollTrigger.refresh());
@@ -176,7 +192,7 @@ export default function Header() {
           width={338}
           height={172}
           alt="Johann Logo"
-          loading="lazy"
+          priority
           className="w-[12vw] max-[1025px]:w-[25vw] max-md:w-[34vw]"
         />
       </Link>
