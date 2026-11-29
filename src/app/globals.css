@@ -287,27 +287,9 @@ html.lenis.lenis-stopped {
   animation: 18s linear infinite marquee-scroll-y;
 }
 
-@keyframes marquee-scroll-y {
-  0% {
-    transform: translateY(0);
-  }
-  to {
-    transform: translateY(-50.45%);
-  }
-}
-
 .marquee-2 {
   will-change: transform;
-  animation: 24s linear infinite marquee-scroll-y-2;
-}
-
-@keyframes marquee-scroll-y-2 {
-  0% {
-    transform: translateY(0);
-  }
-  to {
-    transform: translateY(-50.45%);
-  }
+  animation: 24s linear infinite marquee-scroll-y;
 }
 
 .marquee-3 {
@@ -315,74 +297,20 @@ html.lenis.lenis-stopped {
   animation: 20s linear infinite marquee-scroll-y;
 }
 
-/* Pause background Hero marquee columns while fully covered at scrollY=0 */
+@keyframes marquee-scroll-y {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(0, -50%, 0);
+  }
+}
+
+/* Pause background Hero marquee columns while fully covered at scrollY=0 or off-screen */
 [data-paused='true'] .marquee-1,
 [data-paused='true'] .marquee-2,
 [data-paused='true'] .marquee-3 {
   animation-play-state: paused;
-}
-
-@keyframes marquee-scroll-y-3 {
-  0% {
-    transform: translateY(0);
-  }
-  to {
-    transform: translateY(-50.45%);
-  }
-}
-
-@media (max-width: 1025px) {
-  @keyframes marquee-scroll-y {
-    0% {
-      transform: translateY(0);
-    }
-    to {
-      transform: translateY(-50.30%);
-    }
-  }
-  @keyframes marquee-scroll-y-2 {
-    0% {
-      transform: translateY(0);
-    }
-    to {
-      transform: translateY(-50.30%);
-    }
-  }
-  @keyframes marquee-scroll-y-3 {
-    0% {
-      transform: translateY(0);
-    }
-    to {
-      transform: translateY(-50.30%);
-    }
-  }
-}
-
-@media (max-width: 767px) {
-  @keyframes marquee-scroll-y {
-    0% {
-      transform: translateY(0);
-    }
-    to {
-      transform: translateY(-50.24%);
-    }
-  }
-  @keyframes marquee-scroll-y-2 {
-    0% {
-      transform: translateY(0);
-    }
-    to {
-      transform: translateY(-50.24%);
-    }
-  }
-  @keyframes marquee-scroll-y-3 {
-    0% {
-      transform: translateY(0);
-    }
-    to {
-      transform: translateY(-50.24%);
-    }
-  }
 }
 
 .under-multi {

@@ -190,7 +190,9 @@ export default function GitHubActivityTrigger() {
                     </p>
                     <p className="truncate text-xs text-white/50">
                       {data.isLive ? 'Live from GitHub' : 'Verified snapshot'} &middot; Updated{' '}
-                      {topThreeRepos[0] ? formatRelativeTime(topThreeRepos[0].pushedAt) : 'recently'}
+                      {topThreeRepos[0]
+                        ? formatRelativeTime(topThreeRepos[0].pushedAt, data.syncedAt)
+                        : 'recently'}
                     </p>
                   </div>
                 </div>
@@ -251,7 +253,7 @@ export default function GitHubActivityTrigger() {
                     <p className="truncate text-xs font-medium text-white">{repo.name}</p>
                     <div className="mt-1 flex items-center justify-between font-mono text-[10px] text-white/45">
                       <span>{repo.language || 'Code'}</span>
-                      <span>{formatRelativeTime(repo.pushedAt)}</span>
+                      <span>{formatRelativeTime(repo.pushedAt, data.syncedAt)}</span>
                     </div>
                   </div>
                 ))}

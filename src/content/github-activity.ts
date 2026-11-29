@@ -1030,13 +1030,22 @@ interface RawGitHubEvent {
     ref?: string;
     ref_type?: string;
     size?: number;
+    head?: string;
+    before?: string;
     commits?: Array<{ message?: string; sha?: string }>;
     forkee?: { full_name?: string };
     pull_request?: { title?: string };
   };
 }
 
-const CACHE_STORAGE_KEY = 'johann_gh_telemetry_cache_v3';
+interface RawRepoCommit {
+  sha?: string;
+  commit?: {
+    message?: string;
+  };
+}
+
+const CACHE_STORAGE_KEY = 'johann_gh_telemetry_cache_v4';
 const CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes
 
 let memoryCachedData: { data: GitHubDashboardData; timestamp: number } | null = null;
@@ -1210,23 +1219,75 @@ export async function fetchGitHubDashboardData(forceRefresh = false): Promise<Gi
 
       let events = VERIFIED_GITHUB_FALLBACK.events;
       if (Array.isArray(eventsJson) && eventsJson.length > 0) {
-        const liveNonWatch = eventsJson
+        const rawLiveEvents = eventsJson
           .filter((ev) => ev.type !== 'WatchEvent')
-          .slice(0, 10)
+          .slice(0, 12);
+
+        const reposNeedingCommits = Array.from(
+          new Set(
+            rawLiveEvents
+              .filter(
+                (ev) =>
+                  ev.type === 'PushEvent' &&
+                  !ev.payload?.commits?.[0]?.message &&
+                  Boolean(ev.payload?.head) &&
+                  Boolean(ev.repo?.name)
+              )
+              .map((ev) => ev.repo!.name!)
+          )
+        ).slice(0, Math.min(4, Math.max(0, remainingQuota - 4)));
+
+        const commitMap = new Map<string, string>();
+        if (reposNeedingCommits.length > 0) {
+          const commitResponses = await Promise.allSettled(
+            reposNeedingCommits.map((repoFullName) =>
+              fetch(`https://api.github.com/repos/${repoFullName}/commits?per_page=15`, {
+                cache: 'no-store',
+              })
+            )
+          );
+
+          for (const res of commitResponses) {
+            if (res.status !== 'fulfilled' || !res.value.ok) continue;
+            const commitsPayload = (await res.value.json()) as RawRepoCommit[];
+            if (!Array.isArray(commitsPayload)) continue;
+            for (const c of commitsPayload) {
+              const subject = (c.commit?.message || '').split('\n')[0]?.trim();
+              if (!c.sha || !subject) continue;
+              commitMap.set(c.sha, subject);
+              commitMap.set(c.sha.substring(0, 7), subject);
+            }
+          }
+        }
+
+        const liveNonWatch = rawLiveEvents
           .map((ev) => {
             let action = 'Activity on';
             let detail: string | null = null;
             let sha: string | null = null;
+            const repoName = ev.repo?.name || GITHUB_USERNAME;
+            let repoUrl = `https://github.com/${repoName}`;
+
             if (ev.type === 'ForkEvent') {
               action = 'Forked repository';
               detail = ev.payload?.forkee?.full_name || null;
             } else if (ev.type === 'PushEvent') {
               const count = ev.payload?.commits?.length || ev.payload?.size || 1;
               action = count > 1 ? `Pushed ${count} commits to` : 'Committed to';
+              const fullSha = ev.payload?.commits?.[0]?.sha || ev.payload?.head || null;
+              const shortSha = fullSha ? fullSha.substring(0, 7) : null;
+              const commitSubject =
+                ev.payload?.commits?.[0]?.message?.split('\n')[0]?.trim() ||
+                (fullSha ? commitMap.get(fullSha) : undefined) ||
+                (shortSha ? commitMap.get(shortSha) : undefined) ||
+                null;
               detail =
-                ev.payload?.commits?.[0]?.message?.split('\n')[0] ||
+                commitSubject ||
                 (ev.payload?.ref ? ev.payload.ref.replace('refs/heads/', 'branch: ') : null);
-              sha = ev.payload?.commits?.[0]?.sha?.substring(0, 7) || null;
+              sha = shortSha;
+              if (fullSha) {
+                repoUrl = `https://github.com/${repoName}/commit/${fullSha}`;
+              }
             } else if (ev.type === 'CreateEvent') {
               action = `Created ${ev.payload?.ref_type || 'resource'} in`;
               detail = ev.payload?.ref || null;
@@ -1234,24 +1295,28 @@ export async function fetchGitHubDashboardData(forceRefresh = false): Promise<Gi
               action = `${ev.payload?.action === 'opened' ? 'Opened' : 'Updated'} pull request in`;
               detail = ev.payload?.pull_request?.title || null;
             }
-            const repoName = ev.repo?.name || GITHUB_USERNAME;
             return {
               id: String(ev.id),
               type: ev.type,
               action,
               repoName,
-              repoUrl: `https://github.com/${repoName}`,
+              repoUrl,
               detail,
               sha,
               createdAt: ev.created_at,
             };
-          });
+          })
+          .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+          .slice(0, 10);
 
         if (liveNonWatch.length > 0) {
           const liveIds = new Set(liveNonWatch.map((e) => e.id));
+          const liveShas = new Set(liveNonWatch.map((e) => e.sha).filter(Boolean));
           events = [
             ...liveNonWatch,
-            ...VERIFIED_GITHUB_FALLBACK.events.filter((e) => !liveIds.has(e.id)),
+            ...VERIFIED_GITHUB_FALLBACK.events.filter(
+              (e) => !liveIds.has(e.id) && (!e.sha || !liveShas.has(e.sha))
+            ),
           ];
         }
       }

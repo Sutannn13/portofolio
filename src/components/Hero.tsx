@@ -20,14 +20,6 @@ const PORTFOLIO_COL_1 = [
   '/ai-pure-icons/deepseek.png',
   '/ai-pure-icons/supabase.png',
   '/ai-pure-icons/netlify.png',
-  '/ai-pure-icons/docker.png',
-  '/ai-pure-icons/openai.png',
-  '/ai-pure-icons/cloudflare.png',
-  '/ai-pure-icons/gemini.png',
-  '/ai-pure-icons/laragon.png',
-  '/ai-pure-icons/deepseek.png',
-  '/ai-pure-icons/supabase.png',
-  '/ai-pure-icons/netlify.png',
 ];
 
 const PORTFOLIO_COL_CENTER = [
@@ -39,25 +31,9 @@ const PORTFOLIO_COL_CENTER = [
   '/ai-pure-icons/zedai.png',
   '/ai-pure-icons/cloudflare.png',
   '/ai-pure-icons/tailwindcss.png',
-  '/ai-pure-icons/laragon.png',
-  '/ai-pure-icons/react.png',
-  '/ai-pure-icons/docker.png',
-  '/ai-pure-icons/9router.png',
-  '/ai-pure-icons/netlify.png',
-  '/ai-pure-icons/zedai.png',
-  '/ai-pure-icons/cloudflare.png',
-  '/ai-pure-icons/tailwindcss.png',
 ];
 
 const PORTFOLIO_COL_2 = [
-  '/ai-pure-icons/cloudflare.png',
-  '/ai-pure-icons/copilot.png',
-  '/ai-pure-icons/netlify.png',
-  '/ai-pure-icons/anthropic.png',
-  '/ai-pure-icons/docker.png',
-  '/ai-pure-icons/zhipu.png',
-  '/ai-pure-icons/laragon.png',
-  '/ai-pure-icons/github.png',
   '/ai-pure-icons/cloudflare.png',
   '/ai-pure-icons/copilot.png',
   '/ai-pure-icons/netlify.png',
@@ -85,23 +61,13 @@ const PORTFOLIO_MOBILE = [
   '/ai-pure-icons/github.png',
   '/ai-pure-icons/zedai.png',
   '/ai-pure-icons/zhipu.png',
-  '/ai-pure-icons/docker.png',
-  '/ai-pure-icons/netlify.png',
-  '/ai-pure-icons/cloudflare.png',
-  '/ai-pure-icons/laragon.png',
-  '/ai-pure-icons/openai.png',
-  '/ai-pure-icons/anthropic.png',
-  '/ai-pure-icons/gemini.png',
-  '/ai-pure-icons/copilot.png',
-  '/ai-pure-icons/deepseek.png',
-  '/ai-pure-icons/react.png',
-  '/ai-pure-icons/supabase.png',
-  '/ai-pure-icons/9router.png',
-  '/ai-pure-icons/tailwindcss.png',
-  '/ai-pure-icons/github.png',
-  '/ai-pure-icons/zedai.png',
-  '/ai-pure-icons/zhipu.png',
 ];
+
+const MARQUEE_COLUMNS = [
+  { key: 'left', className: 'marquee-1', desktopIcons: PORTFOLIO_COL_1 },
+  { key: 'center', className: 'marquee-3', desktopIcons: PORTFOLIO_COL_CENTER },
+  { key: 'right', className: 'marquee-2', desktopIcons: PORTFOLIO_COL_2 },
+] as const;
 
 let hasHeroIntroPlayedOnce = false;
 
@@ -117,6 +83,7 @@ export default function Hero() {
   const subCopyRef = useRef<HTMLDivElement | null>(null);
   const revealImgRef = useRef<HTMLDivElement | null>(null);
   const marqueeRef = useRef<HTMLDivElement | null>(null);
+  const marqueeInnerRef = useRef<HTMLDivElement | null>(null);
   const introRunRef = useRef(false);
 
   const [isMobile, setIsMobile] = useState(false);
@@ -430,11 +397,13 @@ export default function Hero() {
     };
   }, []);
 
-  // Scroll Scrub Scale & Blur (keeps offscreen marquee paused & hidden at scrollY=0 for 60fps intro)
+  // Scroll Scrub Scale & Blur (keeps marquee active through the full #hero lifetime until #portfolio covers it)
   useEffect(() => {
     if (!containerRef.current || !heroRef.current) return;
 
     const marqueeEl = marqueeRef.current;
+    const marqueeInnerEl = marqueeInnerRef.current;
+    const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     let marqueeActive = false;
 
     const setMarqueeActive = (active: boolean) => {
@@ -449,6 +418,19 @@ export default function Hero() {
       marqueeEl.style.visibility = 'hidden';
     }
 
+    const visibilityTrigger = ScrollTrigger.create({
+      trigger: heroRef.current,
+      start: 'top+=2 top',
+      end: 'bottom top',
+      invalidateOnRefresh: true,
+      onEnter: () => setMarqueeActive(true),
+      onLeave: () => setMarqueeActive(false),
+      onEnterBack: () => setMarqueeActive(true),
+      onLeaveBack: () => setMarqueeActive(false),
+      onRefresh: (self) => setMarqueeActive(self.isActive),
+    });
+    setMarqueeActive(visibilityTrigger.isActive);
+
     const tl = gsap.timeline({
       scrollTrigger: {
         trigger: heroRef.current,
@@ -456,9 +438,6 @@ export default function Hero() {
         end: 'bottom bottom',
         scrub: 0.35,
         invalidateOnRefresh: true,
-        onUpdate: (self) => {
-          setMarqueeActive(self.progress > 0.002 && self.progress < 0.998);
-        },
       },
     });
 
@@ -473,28 +452,33 @@ export default function Hero() {
       0
     );
 
-    if (marqueeEl) {
-      gsap.set(marqueeEl, {
-        filter: 'blur(10px)',
-        opacity: 0.35,
-        scale: 0.97,
-        force3D: true,
-      });
-      tl.to(
-        marqueeEl,
-        {
-          filter: 'blur(0px)',
-          opacity: 1,
-          scale: 1,
-          ease: 'power2.out',
-          duration: 0.22,
+    if (marqueeInnerEl) {
+      if (prefersReduced) {
+        gsap.set(marqueeInnerEl, { filter: 'none', opacity: 1, scale: 1 });
+      } else {
+        gsap.set(marqueeInnerEl, {
+          filter: 'blur(8px)',
+          opacity: 0.25,
+          scale: 0.97,
           force3D: true,
-        },
-        0.28
-      );
+        });
+        tl.to(
+          marqueeInnerEl,
+          {
+            filter: 'blur(0px)',
+            opacity: 1,
+            scale: 1,
+            ease: 'power2.out',
+            duration: 0.32,
+            force3D: true,
+          },
+          0.06
+        );
+      }
     }
 
     return () => {
+      visibilityTrigger.kill();
       tl.scrollTrigger?.kill();
       tl.kill();
     };
@@ -709,74 +693,44 @@ export default function Hero() {
         data-paused="true"
         className="absolute inset-0 w-full h-full bg-[#070707]"
       >
-        <div className="w-full h-screen sticky top-0 px-[4vw] flex justify-between overflow-hidden">
-          {/* Kolom Kiri */}
-          <div className="w-[18vw] max-[1025px]:w-[24vw] max-md:w-[28vw] h-fit flex flex-col gap-[3vw] marquee-1">
-            {(isMobile ? PORTFOLIO_MOBILE : PORTFOLIO_COL_1).map((src, i) => (
-              <div
-                key={i}
-                className="w-full h-[18vw] max-[1025px]:h-[28vw] max-md:h-[36vw] flex items-center justify-center select-none pointer-events-none"
-              >
-                <div className="relative w-[11vw] h-[11vw] max-w-[140px] max-h-[140px] min-w-[64px] min-h-[64px] flex items-center justify-center">
-                  <Image
-                    src={src}
-                    alt="ai-icon"
-                    width={256}
-                    height={256}
-                    unoptimized
-                    loading="eager"
-                    className="w-full h-full object-contain filter drop-shadow-[0_12px_24px_rgba(0,0,0,0.6)]"
-                  />
+        <div className="w-full h-screen sticky top-0 px-[4vw] overflow-hidden">
+          <div ref={marqueeInnerRef} className="w-full h-full flex justify-between">
+            {MARQUEE_COLUMNS.map((col) => {
+              const icons = isMobile ? PORTFOLIO_MOBILE : col.desktopIcons;
+              return (
+                <div
+                  key={col.key}
+                  className={`w-[18vw] max-[1025px]:w-[24vw] max-md:w-[28vw] h-fit flex flex-col ${col.className}`}
+                >
+                  {[0, 1].map((copyIdx) => (
+                    <div
+                      key={copyIdx}
+                      aria-hidden={copyIdx === 1 || undefined}
+                      className="flex flex-col gap-[3vw] pb-[3vw]"
+                    >
+                      {icons.map((src, i) => (
+                        <div
+                          key={`${copyIdx}-${i}`}
+                          className="w-full h-[18vw] max-[1025px]:h-[28vw] max-md:h-[36vw] flex items-center justify-center select-none pointer-events-none"
+                        >
+                          <div className="relative w-[11vw] h-[11vw] max-w-[140px] max-h-[140px] min-w-[64px] min-h-[64px] flex items-center justify-center">
+                            <Image
+                              src={src}
+                              alt="ai-icon"
+                              width={256}
+                              height={256}
+                              unoptimized
+                              loading="eager"
+                              className="w-full h-full object-contain filter drop-shadow-[0_12px_24px_rgba(0,0,0,0.6)]"
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ))}
                 </div>
-              </div>
-            ))}
-          </div>
-
-          {/* Kolom Tengah (Sejajar di Belakang Hero Card) */}
-          <div
-            className="w-[18vw] max-[1025px]:w-[24vw] max-md:w-[28vw] h-fit flex flex-col gap-[3vw] marquee-3"
-            style={{ willChange: 'transform', animation: '20s linear infinite marquee-scroll-y' }}
-          >
-            {(isMobile ? PORTFOLIO_MOBILE : PORTFOLIO_COL_CENTER).map((src, i) => (
-              <div
-                key={i}
-                className="w-full h-[18vw] max-[1025px]:h-[28vw] max-md:h-[36vw] flex items-center justify-center select-none pointer-events-none"
-              >
-                <div className="relative w-[11vw] h-[11vw] max-w-[140px] max-h-[140px] min-w-[64px] min-h-[64px] flex items-center justify-center">
-                  <Image
-                    src={src}
-                    alt="ai-icon"
-                    width={256}
-                    height={256}
-                    unoptimized
-                    loading="eager"
-                    className="w-full h-full object-contain filter drop-shadow-[0_12px_24px_rgba(0,0,0,0.6)]"
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-
-          {/* Kolom Kanan */}
-          <div className="w-[18vw] max-[1025px]:w-[24vw] max-md:w-[28vw] h-fit flex flex-col gap-[3vw] marquee-2">
-            {(isMobile ? PORTFOLIO_MOBILE : PORTFOLIO_COL_2).map((src, i) => (
-              <div
-                key={i}
-                className="w-full h-[18vw] max-[1025px]:h-[28vw] max-md:h-[36vw] flex items-center justify-center select-none pointer-events-none"
-              >
-                <div className="relative w-[11vw] h-[11vw] max-w-[140px] max-h-[140px] min-w-[64px] min-h-[64px] flex items-center justify-center">
-                  <Image
-                    src={src}
-                    alt="ai-icon"
-                    width={256}
-                    height={256}
-                    unoptimized
-                    loading="eager"
-                    className="w-full h-full object-contain filter drop-shadow-[0_12px_24px_rgba(0,0,0,0.6)]"
-                  />
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       </div>

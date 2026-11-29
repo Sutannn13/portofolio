@@ -33,7 +33,7 @@ const REPO_TABS: readonly TabOption<RepoTab>[] = [
 ];
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const DEFAULT_VISIBLE_EVENTS = 8;
+const DEFAULT_VISIBLE_EVENTS = 5;
 const DEFAULT_VISIBLE_REPOS = 8;
 
 type TransitionWindow = Window & { __pptInFlight?: boolean };
@@ -700,7 +700,7 @@ export default function GitHubActivityView() {
                   >
                     {recentlyActive[0].name}{' '}
                     <span className="font-normal text-white/45">
-                      &middot; {formatRelativeTime(recentlyActive[0].pushedAt)}
+                      &middot; {formatRelativeTime(recentlyActive[0].pushedAt, data.syncedAt)}
                     </span>
                   </a>
                 ) : (
@@ -847,7 +847,7 @@ export default function GitHubActivityView() {
                       <span>{repo.language || 'Repository'}</span>
                     </span>
                     <span className="tabular-nums text-white/40">
-                      {formatRelativeTime(repo.pushedAt)}
+                      {formatRelativeTime(repo.pushedAt, data.syncedAt)}
                     </span>
                   </div>
 
@@ -957,7 +957,7 @@ export default function GitHubActivityView() {
                               rel="noopener noreferrer"
                               className="gh-row group flex min-h-11 items-start justify-between gap-3.5 no-underline focus-visible:outline-none"
                             >
-                              <div className="flex min-w-0 items-start gap-3">
+                              <div className="flex min-w-0 flex-1 items-start gap-3">
                                 <span
                                   aria-hidden="true"
                                   className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/[0.05] text-[#F16B0D] transition-colors group-hover:bg-[#F16B0D] group-hover:text-white"
@@ -970,7 +970,7 @@ export default function GitHubActivityView() {
                                     <ArrowUpRightIcon className="h-3.5 w-3.5" />
                                   )}
                                 </span>
-                                <div className="min-w-0">
+                                <div className="min-w-0 flex-1">
                                   <p className="line-clamp-2 break-words text-sm text-white/90 transition-colors group-hover:text-[#F16B0D]">
                                     <span className="text-white/55">{ev.action}</span>{' '}
                                     <span className="font-medium text-white group-hover:text-[#F16B0D]">
@@ -978,20 +978,23 @@ export default function GitHubActivityView() {
                                     </span>
                                   </p>
                                   {ev.detail && (
-                                    <p className="mt-1 flex items-center gap-1.5 text-xs text-white/50">
+                                    <p
+                                      title={ev.detail}
+                                      className="mt-1 flex min-w-0 items-center gap-1.5 text-xs text-white/50"
+                                    >
                                       {ev.sha && (
-                                        <span className="shrink-0 rounded bg-white/[0.08] px-1.5 py-0.5 text-[11px] tabular-nums text-[#F16B0D]">
+                                        <span className="shrink-0 rounded bg-white/[0.08] px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-[#F16B0D]">
                                           {ev.sha}
                                         </span>
                                       )}
-                                      <span className="truncate">{ev.detail}</span>
+                                      <span className="min-w-0 truncate">{ev.detail}</span>
                                     </p>
                                   )}
                                 </div>
                               </div>
 
                               <span className="shrink-0 pt-0.5 text-xs tabular-nums text-white/40">
-                                {formatRelativeTime(ev.createdAt)}
+                                {formatRelativeTime(ev.createdAt, data.syncedAt)}
                               </span>
                             </a>
                           </li>
@@ -1137,7 +1140,7 @@ export default function GitHubActivityView() {
                               </span>
                             )}
                             <span className="tabular-nums">
-                              {formatRelativeTime(repo.pushedAt)}
+                              {formatRelativeTime(repo.pushedAt, data.syncedAt)}
                             </span>
                             <ArrowUpRightIcon className="h-3.5 w-3.5 text-white/30 transition-all duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[#F16B0D]" />
                           </div>
