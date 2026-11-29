@@ -6,9 +6,6 @@ export const metadata: Metadata = {
   metadataBase: new URL("https://elena-voss-portfolio-template-v3.21st.app"),
   title: siteContent.metadata.title,
   description: siteContent.metadata.description,
-  icons: {
-    icon: "/favicon.ico",
-  },
   openGraph: {
     title: siteContent.metadata.og.title,
     description: siteContent.metadata.og.description,
