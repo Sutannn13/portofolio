@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { FontLoader } from 'three/examples/jsm/loaders/FontLoader.js';
 import { TextGeometry } from 'three/examples/jsm/geometries/TextGeometry.js';
@@ -12,20 +12,41 @@ import { HOST_GROTESK_3D_FONT } from '@/lib/hostGrotesk3dFont';
 const WORDMARK = 'SUTANNN13';
 const ACCENT_FROM = 7;
 const WELCOME_WORD = 'WELCOME';
+const PRELOADER_SESSION_KEY = 'sutan_intro_seen_v1';
 
 const GITHUB_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"/></svg>`;
+
+export type PreloaderHandoffMode = 'portal' | 'quick' | 'reduced';
 
 interface PreloaderProps {
   onComplete?: () => void;
 }
 
-// Survives client-side navigation, resets on a full reload.
+// Survives client-side navigation; tab reloads are handled via sessionStorage.
 let hasPlayedOnce = false;
+
+function readSessionSeen(): boolean {
+  try {
+    return typeof window !== 'undefined' && window.sessionStorage.getItem(PRELOADER_SESSION_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function markSessionSeen(): void {
+  hasPlayedOnce = true;
+  try {
+    if (typeof window !== 'undefined') {
+      window.sessionStorage.setItem(PRELOADER_SESSION_KEY, '1');
+    }
+  } catch {
+    /* ignore restricted storage environments */
+  }
+}
 
 /** Builds a dark Cinema 4D-style studio softbox environment texture for crisp metallic PBR reflections. */
 function createStudioEnvironment(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
   const pmrem = new THREE.PMREMGenerator(renderer);
-  pmrem.compileEquirectangularShader();
 
   const envScene = new THREE.Scene();
   envScene.background = new THREE.Color(0x040404);
@@ -51,7 +72,6 @@ function createStudioEnvironment(renderer: THREE.WebGLRenderer): THREE.WebGLRend
     return mat;
   };
 
-  // Overhead crisp white key strip, cool steel side fill, and focused ember rim accent
   const mats = [
     addSoftbox(0xffffff, 3.8, [0, 9, 3], [Math.PI / 2, 0, 0], [14, 3]),
     addSoftbox(0xdbe7f5, 1.8, [-9, 4.5, 4], [0, Math.PI / 2.4, 0], [6, 4.5]),
@@ -69,19 +89,21 @@ function createStudioEnvironment(renderer: THREE.WebGLRenderer): THREE.WebGLRend
 export default function Preloader({ onComplete }: PreloaderProps) {
   const [skip] = useState(() => hasPlayedOnce);
   const [done, setDone] = useState(skip);
+  const [showSkipControl, setShowSkipControl] = useState(false);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
   const backdropRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const emberBridgeRef = useRef<HTMLDivElement | null>(null);
   const captionOneRef = useRef<HTMLDivElement | null>(null);
   const captionTwoRef = useRef<HTMLDivElement | null>(null);
+  const skipBtnRef = useRef<HTMLButtonElement | null>(null);
 
   const lenis = useLenis();
   const lenisRef = useRef(lenis);
   const completeRef = useRef(onComplete);
   const handoffRef = useRef(skip);
   const unlockedRef = useRef(skip);
+  const skipActionRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     lenisRef.current = lenis;
@@ -94,19 +116,23 @@ export default function Preloader({ onComplete }: PreloaderProps) {
     completeRef.current = onComplete;
   }, [onComplete]);
 
+  const handleSkipClick = useCallback(() => {
+    skipActionRef.current?.();
+  }, []);
+
   useEffect(() => {
-    const dispatchHandoff = () => {
+    const dispatchHandoff = (mode: PreloaderHandoffMode) => {
       if (handoffRef.current) return;
       handoffRef.current = true;
-      window.dispatchEvent(new CustomEvent('preloader:handoff'));
+      window.dispatchEvent(new CustomEvent('preloader:handoff', { detail: { mode } }));
     };
 
-    const dispatchComplete = () => {
-      dispatchHandoff();
+    const dispatchComplete = (mode: PreloaderHandoffMode) => {
+      dispatchHandoff(mode);
       if (unlockedRef.current) return;
       unlockedRef.current = true;
-      hasPlayedOnce = true;
-      window.dispatchEvent(new CustomEvent('preloader:complete'));
+      markSessionSeen();
+      window.dispatchEvent(new CustomEvent('preloader:complete', { detail: { mode } }));
       try {
         completeRef.current?.();
       } catch {
@@ -114,10 +140,24 @@ export default function Preloader({ onComplete }: PreloaderProps) {
       }
     };
 
+    // Returning via client-side navigation: restore Hero instantly with zero overlay delay.
     if (skip) {
       lenisRef.current?.start();
       const t = window.setTimeout(() => {
-        dispatchComplete();
+        dispatchComplete('quick');
+        setDone(true);
+      }, 0);
+      return () => window.clearTimeout(t);
+    }
+
+    // Same-tab full reload after already watching the 3D intro: skip 3D and play short Hero entrance.
+    if (readSessionSeen()) {
+      lenisRef.current?.start();
+      if (rootRef.current) {
+        rootRef.current.style.visibility = 'hidden';
+      }
+      const t = window.setTimeout(() => {
+        dispatchComplete('quick');
         setDone(true);
       }, 0);
       return () => window.clearTimeout(t);
@@ -133,11 +173,11 @@ export default function Preloader({ onComplete }: PreloaderProps) {
       const ctx = gsap.context(() => {
         gsap.to(rootRef.current, {
           opacity: 0,
-          duration: 0.32,
-          delay: 0.2,
+          duration: 0.28,
+          delay: 0.12,
           ease: 'power2.out',
           onStart: () => {
-            dispatchComplete();
+            dispatchComplete('reduced');
             lenisRef.current?.start();
           },
           onComplete: () => setDone(true),
@@ -153,18 +193,84 @@ export default function Preloader({ onComplete }: PreloaderProps) {
       return runCalmFallback();
     }
 
-    // --- THREE.JS PHYSICAL STUDIO 3D SCENE ---
-    let renderer: THREE.WebGLRenderer;
-    try {
-      renderer = new THREE.WebGLRenderer({
-        canvas: canvasRef.current,
-        antialias: true,
-        alpha: false,
-        powerPreference: 'high-performance',
+    // Paint the Skip intro control on frame 1 before WebGL compiles shaders.
+    let disposed = false;
+    let skipped = false;
+    let stopRenderLoop = false;
+    let unmountTimer: number | undefined;
+    let idleHandle: number | undefined;
+    let initRafId = 0;
+    let bootTimerId: number | undefined;
+    let cleanupScene: (() => void) | null = null;
+    let activeTimeline: gsap.core.Timeline | null = null;
+
+    const scheduleDeferredDispose = (delayMs: number) => {
+      if (unmountTimer !== undefined) window.clearTimeout(unmountTimer);
+      unmountTimer = window.setTimeout(() => {
+        const ric = (window as Window & {
+          requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+        }).requestIdleCallback;
+        if (ric) {
+          idleHandle = ric(() => setDone(true), { timeout: 600 });
+        } else {
+          setDone(true);
+        }
+      }, delayMs);
+    };
+
+    const triggerSkip = () => {
+      if (skipped || unlockedRef.current) return;
+      skipped = true;
+      stopRenderLoop = true;
+      window.cancelAnimationFrame(initRafId);
+      if (bootTimerId !== undefined) window.clearTimeout(bootTimerId);
+      setShowSkipControl(false);
+      activeTimeline?.kill();
+      if (backdropRef.current) {
+        backdropRef.current.style.display = 'none';
+      }
+      dispatchComplete('quick');
+      lenisRef.current?.start();
+      gsap.to(rootRef.current, {
+        opacity: 0,
+        duration: 0.24,
+        ease: 'power2.out',
+        force3D: true,
+        onComplete: () => {
+          if (rootRef.current) {
+            rootRef.current.style.visibility = 'hidden';
+          }
+          scheduleDeferredDispose(650);
+        },
       });
-    } catch {
-      return runCalmFallback();
-    }
+    };
+    skipActionRef.current = triggerSkip;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        triggerSkip();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    setShowSkipControl(true);
+
+    const bootWebGLScene = () => {
+      if (disposed || skipped || !canvasRef.current) return;
+
+      // --- THREE.JS PHYSICAL STUDIO 3D SCENE ---
+      let renderer: THREE.WebGLRenderer;
+      try {
+        renderer = new THREE.WebGLRenderer({
+          canvas: canvasRef.current,
+          antialias: true,
+          alpha: false,
+          powerPreference: 'high-performance',
+        });
+      } catch {
+        setShowSkipControl(false);
+        runCalmFallback();
+        return;
+      }
 
     const geometries: THREE.BufferGeometry[] = [];
     const materials: THREE.Material[] = [];
@@ -188,7 +294,12 @@ export default function Preloader({ onComplete }: PreloaderProps) {
     const initH = window.innerHeight;
     let vpScale = getViewportScale(initW, initH);
 
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    // Adaptive fidelity: cap DPR and skip mirrored reflection pass on mobile (<768px) or <=4 CPU cores.
+    const cpuCores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 8 : 8;
+    const isLowPower = initW < 768 || cpuCores <= 4;
+    const enableReflection = !isLowPower;
+
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isLowPower ? 1.25 : 1.5));
     renderer.setSize(initW, initH, false);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.18;
@@ -205,34 +316,30 @@ export default function Preloader({ onComplete }: PreloaderProps) {
 
     const camera = new THREE.PerspectiveCamera(38, initW / Math.max(1, initH), 0.1, 100);
 
-    // Clipping planes: main objects cleanly emerge from y >= 0, mirrored reflection cleanly stays y <= 0
     const clipAbove = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0.002);
     const clipBelow = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0.002);
 
-    // --- Studio Lighting Rig ---
-    const ambient = new THREE.AmbientLight(0xffffff, 0.3);
+    // --- Studio Lighting Rig (Directional + Point only -> single lean PBR shader branch) ---
+    const ambient = new THREE.AmbientLight(0xffffff, 0.34);
     scene.add(ambient);
 
-    const keyLight = new THREE.SpotLight(0xfff8f2, 58, 32, Math.PI / 4, 0.55, 1.4);
+    const keyLight = new THREE.DirectionalLight(0xfff8f2, 2.6);
     keyLight.position.set(3.2, 8.5, 7.2);
     scene.add(keyLight);
-    scene.add(keyLight.target);
 
-    const rimBackLight = new THREE.DirectionalLight(0xff6b1a, 2.2);
+    const rimBackLight = new THREE.DirectionalLight(0xff6b1a, 2.35);
     rimBackLight.position.set(-4, 4.5, -6);
     scene.add(rimBackLight);
 
-    const coolFillLight = new THREE.DirectionalLight(0xc2d4ec, 1.05);
+    const coolFillLight = new THREE.DirectionalLight(0xc2d4ec, 1.1);
     coolFillLight.position.set(-6, 3.5, 5.5);
     scene.add(coolFillLight);
 
-    // Tight localized ember point light: kisses the rolling coin & sweeps across 3D WELCOME bevels
-    const emberLight = new THREE.PointLight(0xf0640d, 10, 7.5, 2);
+    const emberLight = new THREE.PointLight(0xf0640d, 10, 8.2, 2);
     emberLight.position.set(-3.5, 1.3, 1.6);
     scene.add(emberLight);
 
     // --- Pitch-Black Reflective Obsidian Studio Floor (y = 0) ---
-    // Low envMapIntensity keeps the floor deep black while letting the mirrored reflection & tight rim glow shine through.
     const floorGeo = trackGeo(new THREE.PlaneGeometry(56, 56));
     const floorMat = trackMat(
       new THREE.MeshStandardMaterial({
@@ -240,29 +347,28 @@ export default function Preloader({ onComplete }: PreloaderProps) {
         metalness: 0.12,
         roughness: 0.22,
         envMapIntensity: 0.05,
-        transparent: true,
-        opacity: 0.76,
+        transparent: enableReflection,
+        opacity: enableReflection ? 0.76 : 1,
       })
     );
     const floorMesh = new THREE.Mesh(floorGeo, floorMat);
     floorMesh.rotation.x = -Math.PI / 2;
     floorMesh.position.y = 0;
-    floorMesh.receiveShadow = true;
     scene.add(floorMesh);
 
-    // --- Dual-Layer Stage & Real-Time Floor Reflection Builder ---
     const mainStage = new THREE.Group();
     const reflectStage = new THREE.Group();
     reflectStage.scale.y = -1;
     reflectStage.position.y = -0.006;
+    reflectStage.visible = enableReflection;
     scene.add(mainStage);
-    scene.add(reflectStage);
+    if (enableReflection) {
+      scene.add(reflectStage);
+    }
 
-    // Parse bundled Host Grotesk 650 font synchronously (zero network delay)
     const fontLoader = new FontLoader();
     const font = fontLoader.parse(HOST_GROTESK_3D_FONT);
 
-    // --- Shared PBR Studio Materials (separate clip sets for above-floor & reflection) ---
     const makeMaterials = (clipPlane: THREE.Plane) => {
       const whiteFront = trackMat(
         new THREE.MeshStandardMaterial({
@@ -317,7 +423,7 @@ export default function Preloader({ onComplete }: PreloaderProps) {
         new THREE.MeshStandardMaterial({
           color: 0xf0640d,
           emissive: 0x451200,
-          emissiveIntensity: 0.38,
+          emissiveIntensity: 0.42,
           metalness: 0.88,
           roughness: 0.16,
           envMapIntensity: 1.6,
@@ -365,9 +471,9 @@ export default function Preloader({ onComplete }: PreloaderProps) {
     };
 
     const matsMain = makeMaterials(clipAbove);
-    const matsRefl = makeMaterials(clipBelow);
+    const matsRefl = enableReflection ? makeMaterials(clipBelow) : null;
 
-    // --- Build Real 3D Extruded GitHub Octocat Geometry from SVG ---
+    // --- Build 3D Extruded GitHub Octocat Geometry from SVG ---
     const svgLoader = new SVGLoader();
     const parsedSvg = svgLoader.parse(GITHUB_SVG);
     const octoShapes: THREE.Shape[] = [];
@@ -391,7 +497,6 @@ export default function Preloader({ onComplete }: PreloaderProps) {
       octoGeo.translate(-cx, -cy, -0.45);
     }
 
-    // Back coin "13" extruded badge geometry
     const back13Geo = trackGeo(
       new TextGeometry('13', {
         font,
@@ -406,18 +511,16 @@ export default function Preloader({ onComplete }: PreloaderProps) {
     );
     back13Geo.center();
 
-    // Shared coin geometries
     const COIN_R = 0.46;
     const COIN_THICK = 0.14;
-    const coinDiscGeo = trackGeo(new THREE.CylinderGeometry(COIN_R - 0.02, COIN_R - 0.02, COIN_THICK, 36));
+    const coinDiscGeo = trackGeo(new THREE.CylinderGeometry(COIN_R - 0.02, COIN_R - 0.02, COIN_THICK, 32));
     coinDiscGeo.rotateX(Math.PI / 2);
-    const coinRimGeo = trackGeo(new THREE.TorusGeometry(COIN_R - 0.025, 0.042, 14, 44));
-    const coinInnerRingGeo = trackGeo(new THREE.TorusGeometry(COIN_R - 0.095, 0.01, 8, 36));
+    const coinRimGeo = trackGeo(new THREE.TorusGeometry(COIN_R - 0.025, 0.042, 12, 40));
+    const coinInnerRingGeo = trackGeo(new THREE.TorusGeometry(COIN_R - 0.095, 0.01, 8, 32));
 
-    // --- Helper: Build Synchronized 3D Letter Group for a Word ---
     interface LetterRig {
       main: THREE.Group;
-      refl: THREE.Group;
+      refl: THREE.Group | null;
       xPos: number;
       isAccent: boolean;
     }
@@ -432,30 +535,37 @@ export default function Preloader({ onComplete }: PreloaderProps) {
       accentFromIndex: number
     ) => {
       const containerMain = new THREE.Group();
-      const containerRefl = new THREE.Group();
+      const containerRefl = enableReflection ? new THREE.Group() : null;
       const letterGeos: THREE.BufferGeometry[] = [];
       const widths: number[] = [];
 
+      const letterGeoCache = new Map<string, { geo: THREE.BufferGeometry; width: number }>();
+
       for (let i = 0; i < word.length; i++) {
-        const g = trackGeo(
-          new TextGeometry(word[i], {
-            font,
-            size,
-            depth,
-            curveSegments: 4,
-            bevelEnabled: true,
-            bevelThickness: bevelT,
-            bevelSize: bevelS,
-            bevelSegments: 2,
-          })
-        );
-        g.computeBoundingBox();
-        const bb = g.boundingBox!;
-        const w = bb.max.x - bb.min.x;
-        // Center letter on X & Z, rest bottom flush at y = 0
-        g.translate(-bb.min.x - w / 2, -bb.min.y, -depth / 2);
-        letterGeos.push(g);
-        widths.push(w);
+        const ch = word[i];
+        let cached = letterGeoCache.get(ch);
+        if (!cached) {
+          const g = trackGeo(
+            new TextGeometry(ch, {
+              font,
+              size,
+              depth,
+              curveSegments: 3,
+              bevelEnabled: true,
+              bevelThickness: bevelT,
+              bevelSize: bevelS,
+              bevelSegments: 1,
+            })
+          );
+          g.computeBoundingBox();
+          const bb = g.boundingBox!;
+          const w = bb.max.x - bb.min.x;
+          g.translate(-bb.min.x - w / 2, -bb.min.y, -depth / 2);
+          cached = { geo: g, width: w };
+          letterGeoCache.set(ch, cached);
+        }
+        letterGeos.push(cached.geo);
+        widths.push(cached.width);
       }
 
       const totalWidth =
@@ -472,23 +582,22 @@ export default function Preloader({ onComplete }: PreloaderProps) {
         const mMain = isAccent
           ? [matsMain.emberFront, matsMain.emberSide]
           : [matsMain.whiteFront, matsMain.darkMetallicSide];
-        const mRefl = isAccent
-          ? [matsRefl.emberFront, matsRefl.emberSide]
-          : [matsRefl.whiteFront, matsRefl.darkMetallicSide];
 
         const gMain = new THREE.Group();
         gMain.position.set(centerX, 0, 0);
-        const meshMain = new THREE.Mesh(letterGeos[i], mMain);
-        meshMain.castShadow = true;
-        meshMain.receiveShadow = true;
-        gMain.add(meshMain);
+        gMain.add(new THREE.Mesh(letterGeos[i], mMain));
         containerMain.add(gMain);
 
-        const gRefl = new THREE.Group();
-        gRefl.position.set(centerX, 0, 0);
-        const meshRefl = new THREE.Mesh(letterGeos[i], mRefl);
-        gRefl.add(meshRefl);
-        containerRefl.add(gRefl);
+        let gRefl: THREE.Group | null = null;
+        if (enableReflection && matsRefl && containerRefl) {
+          const mRefl = isAccent
+            ? [matsRefl.emberFront, matsRefl.emberSide]
+            : [matsRefl.whiteFront, matsRefl.darkMetallicSide];
+          gRefl = new THREE.Group();
+          gRefl.position.set(centerX, 0, 0);
+          gRefl.add(new THREE.Mesh(letterGeos[i], mRefl));
+          containerRefl.add(gRefl);
+        }
 
         rigs.push({ main: gMain, refl: gRefl, xPos: centerX, isAccent });
       }
@@ -498,30 +607,29 @@ export default function Preloader({ onComplete }: PreloaderProps) {
 
     // --- ACT 1 & 2 ASSEMBLY: SUTANNN13 + Sculpted 3D GitHub Coin + Ember Rail ---
     const act12Main = new THREE.Group();
-    const act12Refl = new THREE.Group();
+    const act12Refl = enableReflection ? new THREE.Group() : null;
     mainStage.add(act12Main);
-    reflectStage.add(act12Refl);
+    if (act12Refl) reflectStage.add(act12Refl);
 
     const wordmark3D = buildWord3D(WORDMARK, 0.82, 0.22, 0.026, 0.016, 0.075, ACCENT_FROM);
-    // Shift wordmark slightly left so [SUTANNN13 + Coin] as a pair is optically centered!
     const coinGap = 0.42;
     const pairShiftX = -(COIN_R + coinGap * 0.5);
     wordmark3D.containerMain.position.x = pairShiftX;
-    wordmark3D.containerRefl.position.x = pairShiftX;
     act12Main.add(wordmark3D.containerMain);
-    act12Refl.add(wordmark3D.containerRefl);
+    if (wordmark3D.containerRefl && act12Refl) {
+      wordmark3D.containerRefl.position.x = pairShiftX;
+      act12Refl.add(wordmark3D.containerRefl);
+    }
 
     const wordLeftX = pairShiftX - wordmark3D.totalWidth / 2;
     const wordRightX = pairShiftX + wordmark3D.totalWidth / 2;
     const coinStartX = wordLeftX + COIN_R * 0.4;
     const coinEndX = wordRightX + coinGap + COIN_R;
     const rollDist = coinEndX - coinStartX;
-    // Exact integer number of full 360deg revolutions so the Octocat ALWAYS stops 100% upright!
     const exactTurns = Math.max(2, Math.round(rollDist / (2 * Math.PI * COIN_R)));
-    const rollRadians = -exactTurns * Math.PI * 2; // negative Z = clockwise roll to the right
+    const rollRadians = -exactTurns * Math.PI * 2;
 
-    // Build 3D GitHub Coin (main + mirrored reflection)
-    const buildCoin = (mats: ReturnType<typeof makeMaterials>, castShadow: boolean) => {
+    const buildCoin = (mats: ReturnType<typeof makeMaterials>) => {
       const travel = new THREE.Group();
       const bounce = new THREE.Group();
       const roll = new THREE.Group();
@@ -530,13 +638,8 @@ export default function Preloader({ onComplete }: PreloaderProps) {
       bounce.add(roll);
       roll.add(flip);
 
-      const disc = new THREE.Mesh(coinDiscGeo, mats.coinBody);
-      disc.castShadow = castShadow;
-      flip.add(disc);
-
-      const rim = new THREE.Mesh(coinRimGeo, mats.coinRim);
-      rim.castShadow = castShadow;
-      flip.add(rim);
+      flip.add(new THREE.Mesh(coinDiscGeo, mats.coinBody));
+      flip.add(new THREE.Mesh(coinRimGeo, mats.coinRim));
 
       const frontInner = new THREE.Mesh(coinInnerRingGeo, mats.darkMetallicSide);
       frontInner.position.z = COIN_THICK / 2 + 0.002;
@@ -546,7 +649,6 @@ export default function Preloader({ onComplete }: PreloaderProps) {
       backInner.position.z = -COIN_THICK / 2 - 0.002;
       flip.add(backInner);
 
-      // Front Octocat (rotated Math.PI on X to map SVG +Y-down -> Three.js +Y-up with positive normals!)
       const octoMesh = new THREE.Mesh(octoGeo, mats.chromeSilver);
       const octoScale = 0.0225;
       octoMesh.scale.set(octoScale, octoScale, octoScale);
@@ -554,7 +656,6 @@ export default function Preloader({ onComplete }: PreloaderProps) {
       octoMesh.position.z = COIN_THICK / 2 + 0.015;
       flip.add(octoMesh);
 
-      // Rear "13" badge
       const backBadge = new THREE.Mesh(back13Geo, mats.coinRim);
       backBadge.rotation.y = Math.PI;
       backBadge.position.z = -COIN_THICK / 2 - 0.014;
@@ -563,12 +664,11 @@ export default function Preloader({ onComplete }: PreloaderProps) {
       return { travel, bounce, roll, flip };
     };
 
-    const coinMain = buildCoin(matsMain, true);
-    const coinRefl = buildCoin(matsRefl, false);
+    const coinMain = buildCoin(matsMain);
     act12Main.add(coinMain.travel);
-    act12Refl.add(coinRefl.travel);
+    const coinRefl = enableReflection && matsRefl && act12Refl ? buildCoin(matsRefl) : null;
+    if (coinRefl && act12Refl) act12Refl.add(coinRefl.travel);
 
-    // Physical glowing ember floor strip extending under the rolling path
     const railLen = coinEndX + COIN_R - (wordLeftX - 0.08);
     const railGeo = trackGeo(new THREE.BoxGeometry(railLen, 0.012, 0.036));
     railGeo.translate(railLen / 2, 0.006, 0);
@@ -577,553 +677,423 @@ export default function Preloader({ onComplete }: PreloaderProps) {
     railMesh.scale.x = 0.0001;
     act12Main.add(railMesh);
 
-    // --- ACT 3 ASSEMBLY: Monumental 3D Extruded WELCOME + Sculpted Dark Metallic Arch Ring ---
+    // --- ACT 3 & 4 ASSEMBLY: Monumental 3D WELCOME + Sculpted Obsidian-Ember Portal Ring ---
     const act3Main = new THREE.Group();
-    const act3Refl = new THREE.Group();
+    const act3Refl = enableReflection ? new THREE.Group() : null;
     act3Main.visible = false;
-    act3Refl.visible = false;
+    if (act3Refl) act3Refl.visible = false;
     mainStage.add(act3Main);
-    reflectStage.add(act3Refl);
+    if (act3Refl) reflectStage.add(act3Refl);
 
     const welcome3D = buildWord3D(WELCOME_WORD, 0.96, 0.34, 0.036, 0.022, 0.09, -1);
     act3Main.add(welcome3D.containerMain);
-    act3Refl.add(welcome3D.containerRefl);
+    if (welcome3D.containerRefl && act3Refl) act3Refl.add(welcome3D.containerRefl);
 
-    // Sculpted Architectural Obsidian Ring hovering behind WELCOME (catches ember rim light)
-    const archGeo = trackGeo(new THREE.TorusGeometry(2.35, 0.065, 16, 56));
-    const archAccentGeo = trackGeo(new THREE.TorusGeometry(2.35, 0.072, 14, 36, Math.PI * 0.42));
+    const archGeo = trackGeo(new THREE.TorusGeometry(2.35, 0.068, 16, 56));
+    const archAccentGeo = trackGeo(new THREE.TorusGeometry(2.35, 0.075, 14, 36, Math.PI * 0.48));
 
     const archGroupMain = new THREE.Group();
-    archGroupMain.position.set(0, 0.65, -1.65);
-    const archMeshMain = new THREE.Mesh(archGeo, matsMain.darkArch);
-    archMeshMain.castShadow = true;
-    const archGlowMain = new THREE.Mesh(archAccentGeo, matsMain.coinRim);
-    archGroupMain.add(archMeshMain, archGlowMain);
+    archGroupMain.position.set(0, 0.62, -1.35);
+    archGroupMain.add(new THREE.Mesh(archGeo, matsMain.darkArch), new THREE.Mesh(archAccentGeo, matsMain.coinRim));
     act3Main.add(archGroupMain);
 
-    const archGroupRefl = new THREE.Group();
-    archGroupRefl.position.set(0, 0.65, -1.65);
-    const archMeshRefl = new THREE.Mesh(archGeo, matsRefl.darkArch);
-    const archGlowRefl = new THREE.Mesh(archAccentGeo, matsRefl.coinRim);
-    archGroupRefl.add(archMeshRefl, archGlowRefl);
-    act3Refl.add(archGroupRefl);
+    let archGroupRefl: THREE.Group | null = null;
+    if (enableReflection && matsRefl && act3Refl) {
+      archGroupRefl = new THREE.Group();
+      archGroupRefl.position.set(0, 0.62, -1.35);
+      archGroupRefl.add(new THREE.Mesh(archGeo, matsRefl.darkArch), new THREE.Mesh(archAccentGeo, matsRefl.coinRim));
+      act3Refl.add(archGroupRefl);
+    }
 
-    // --- Synchronized Animation State Proxies (GSAP drives proxies -> render loop applies cleanly) ---
+    // --- Synchronized Animation State Proxies ---
     const camState = {
       x: coinStartX * 0.45,
-      y: 1.55,
-      z: 6.4,
+      y: 1.52,
+      z: 6.35,
       lookX: coinStartX * 0.4,
-      lookY: 0.72,
+      lookY: 0.7,
       lookZ: 0,
       fov: 38,
     };
 
     const coinState = {
       x: coinStartX,
-      y: 4.5,
+      y: 4.2,
       sx: 0.9,
       sy: 1.12,
-      rollZ: 0.22,
+      rollZ: 0.2,
       flipY: 0,
     };
 
     const archState = {
-      scale: 0.78,
-      rotX: 0.42,
-      rotY: -0.55,
-      rotZ: 0.25,
+      scale: 0.8,
+      rotX: 0.36,
+      rotY: -0.45,
+      rotZ: 0.2,
     };
 
-    // Hide all wordmark & welcome letters below the floor clipping plane initially
     wordmark3D.rigs.forEach((r) => {
       r.main.position.y = -1.25;
-      r.refl.position.y = -1.25;
       r.main.rotation.x = -0.5;
-      r.refl.rotation.x = -0.5;
+      if (r.refl) {
+        r.refl.position.y = -1.25;
+        r.refl.rotation.x = -0.5;
+      }
     });
     welcome3D.rigs.forEach((r) => {
       r.main.position.y = -1.5;
-      r.refl.position.y = -1.5;
       r.main.rotation.x = -0.45;
-      r.refl.rotation.x = -0.45;
+      if (r.refl) {
+        r.refl.position.y = -1.5;
+        r.refl.rotation.x = -0.45;
+      }
     });
 
-    gsap.set(captionOneRef.current, { autoAlpha: 0, y: 12 });
-    gsap.set(captionTwoRef.current, { autoAlpha: 0, y: 12 });
-    gsap.set(emberBridgeRef.current, { opacity: 0, scale: 1.03 });
+    gsap.set(captionOneRef.current, { autoAlpha: 0, y: 10 });
+    gsap.set(captionTwoRef.current, { autoAlpha: 0, y: 10 });
     gsap.set(canvasRef.current, { opacity: 1, scale: 1, y: 0 });
 
-    // Pre-compile all Three.js shaders (including Act 3 WELCOME) while the #050505 backdrop
-    // still covers the viewport so Act 1 & Act 3 have zero shader-compile stutter.
+    // Pre-compile shaders while static #050505 backdrop still masks the canvas.
     act3Main.visible = true;
-    act3Refl.visible = true;
+    if (act3Refl) act3Refl.visible = true;
     renderer.compile(scene, camera);
     act3Main.visible = false;
-    act3Refl.visible = false;
+    if (act3Refl) act3Refl.visible = false;
 
-    let stopRenderLoop = false;
     let firstFrameRendered = false;
-    let unmountTimer: number | undefined;
-    let idleHandle: number | undefined;
 
-    // --- 5.26-SECOND CINEMA 4D MASTER TIMELINE (starts cleanly right after first rendered frame) ---
+    // --- 3.78-SECOND SNAPPY CINEMA 4D PORTAL FLY-THROUGH TIMELINE ---
     const tl = gsap.timeline({
       paused: true,
       onComplete: () => {
+        if (skipped) return;
         stopRenderLoop = true;
-        dispatchComplete();
+        setShowSkipControl(false);
+        dispatchComplete('portal');
         lenisRef.current?.start();
         if (rootRef.current) {
           rootRef.current.style.visibility = 'hidden';
         }
-        // Defer unmount & WebGL resource disposal until Hero's choreographed entrance finishes
-        // so renderer.dispose() never competes with the 60fps portrait & typography reveal.
-        const scheduleDispose = () => {
-          const ric = (window as Window & {
-            requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
-          }).requestIdleCallback;
-          if (ric) {
-            idleHandle = ric(() => setDone(true), { timeout: 600 });
-          } else {
-            setDone(true);
-          }
-        };
-        unmountTimer = window.setTimeout(scheduleDispose, 1550);
+        // Defer WebGL disposal until Hero typography finishes settling so 60fps stays uninterrupted.
+        scheduleDeferredDispose(1200);
       },
     });
+    activeTimeline = tl;
 
-    // ACT 1 (0.00s -> 0.70s): 3D Coin Gravity Drop + Elastic Bounce + Camera Lock-On
-    tl.to(
-      coinState,
-      {
-        y: COIN_R,
-        duration: 0.68,
-        ease: 'bounce.out',
-      },
-      0.02
-    )
-      .to(
-        coinState,
-        {
-          rollZ: 0,
-          duration: 0.45,
-          ease: 'power2.out',
-        },
-        0.02
-      )
-      .to(coinState, { sx: 1.14, sy: 0.86, duration: 0.08, ease: 'power2.in' }, 0.23)
-      .to(coinState, { sx: 0.96, sy: 1.04, duration: 0.09, ease: 'power2.out' }, 0.31)
-      .to(coinState, { sx: 1, sy: 1, duration: 0.12, ease: 'power2.out' }, 0.4)
+    // ACT 1 (0.00s -> 0.55s): 3D Coin Drop + Weighted Bounce
+    tl.to(coinState, { y: COIN_R, duration: 0.52, ease: 'bounce.out' }, 0.02)
+      .to(coinState, { rollZ: 0, duration: 0.36, ease: 'power2.out' }, 0.02)
+      .to(coinState, { sx: 1.14, sy: 0.86, duration: 0.06, ease: 'power2.in' }, 0.17)
+      .to(coinState, { sx: 0.96, sy: 1.04, duration: 0.07, ease: 'power2.out' }, 0.23)
+      .to(coinState, { sx: 1, sy: 1, duration: 0.1, ease: 'power2.out' }, 0.3)
       .to(
         camState,
-        {
-          y: 1.32,
-          z: 6.7,
-          lookY: 0.56,
-          duration: 0.7,
-          ease: 'power2.out',
-        },
+        { y: 1.32, z: 6.65, lookY: 0.54, duration: 0.54, ease: 'power2.out' },
         0
       );
 
-    // ACT 2 (0.72s -> 2.60s): Exact-Upright 3D Roll -> SUTANNN13 Extruded Wake + 3D Coin Flip + Upright Hold
-    const rollStart = 0.72;
-    const rollDur = 0.96;
+    // ACT 2 (0.55s -> 1.75s): Upright Roll + SUTANNN13 Wake + 3D Coin Flip
+    const rollStart = 0.55;
+    const rollDur = 0.74;
 
     tl.to(
       coinState,
-      {
-        x: coinEndX,
-        rollZ: rollRadians,
-        duration: rollDur,
-        ease: 'power2.inOut',
-      },
+      { x: coinEndX, rollZ: rollRadians, duration: rollDur, ease: 'power2.inOut' },
       rollStart
     )
-      // Subtle physical brake settle returning to EXACT rollRadians (0deg upright!)
       .to(
         coinState,
-        {
-          rollZ: rollRadians - 0.11,
-          duration: 0.07,
-          ease: 'power1.out',
-        },
+        { rollZ: rollRadians - 0.1, duration: 0.055, ease: 'power1.out' },
         rollStart + rollDur - 0.01
       )
       .to(
         coinState,
-        {
-          rollZ: rollRadians,
-          duration: 0.12,
-          ease: 'back.out(2.2)',
-        },
-        rollStart + rollDur + 0.06
+        { rollZ: rollRadians, duration: 0.1, ease: 'back.out(2.2)' },
+        rollStart + rollDur + 0.045
       )
-      // Camera pans & widens smoothly across the rolling path
       .to(
         camState,
         {
           x: 0.15,
           y: 1.12,
-          z: 7.35,
+          z: 7.25,
           lookX: 0,
           lookY: 0.48,
-          duration: rollDur + 0.16,
+          duration: rollDur + 0.12,
           ease: 'power2.inOut',
         },
         rollStart
       )
-      // Glowing ember floor strip draws behind the rolling coin
-      .to(
-        railMesh.scale,
-        {
-          x: 1,
-          duration: rollDur,
-          ease: 'power2.inOut',
-        },
-        rollStart
-      )
-      // Tracking ember point light glides with the coin
+      .to(railMesh.scale, { x: 1, duration: rollDur, ease: 'power2.inOut' }, rollStart)
       .to(
         emberLight.position,
-        {
-          x: coinEndX + 0.4,
-          y: 0.9,
-          z: 1.5,
-          duration: rollDur,
-          ease: 'power2.inOut',
-        },
+        { x: coinEndX + 0.4, y: 0.9, z: 1.5, duration: rollDur, ease: 'power2.inOut' },
         rollStart
       );
 
-    // Wake up each 3D extruded letter of SUTANNN13 right as the rolling coin passes it
     wordmark3D.rigs.forEach((rig) => {
       const worldX = rig.xPos + pairShiftX;
       const ratio = Math.min(0.92, Math.max(0, (worldX - coinStartX) / Math.max(0.1, rollDist)));
-      const tAt = rollStart + 0.09 + ratio * (rollDur - 0.18);
-      tl.to(
-        [rig.main.position, rig.refl.position],
-        { y: 0, duration: 0.42, ease: 'back.out(1.28)' },
-        tAt
-      ).to(
-        [rig.main.rotation, rig.refl.rotation],
-        { x: 0, duration: 0.4, ease: 'power3.out' },
+      const tAt = rollStart + 0.06 + ratio * (rollDur - 0.14);
+      const posTargets = rig.refl ? [rig.main.position, rig.refl.position] : [rig.main.position];
+      const rotTargets = rig.refl ? [rig.main.rotation, rig.refl.rotation] : [rig.main.rotation];
+      tl.to(posTargets, { y: 0, duration: 0.34, ease: 'back.out(1.22)' }, tAt).to(
+        rotTargets,
+        { x: 0, duration: 0.32, ease: 'power3.out' },
         tAt
       );
     });
 
-    // Crisp 3D Y-axis Coin Flip (1.84s -> 2.28s) followed by 320ms upright rest beat + HUD handle
     tl.to(
       coinState,
-      {
-        flipY: Math.PI * 2,
-        duration: 0.44,
-        ease: 'power2.inOut',
-      },
-      rollStart + rollDur + 0.16
+      { flipY: Math.PI * 2, duration: 0.36, ease: 'power2.inOut' },
+      rollStart + rollDur + 0.08
     ).to(
       captionOneRef.current,
-      {
-        autoAlpha: 1,
-        y: 0,
-        duration: 0.34,
-        ease: 'power3.out',
-      },
-      rollStart + rollDur + 0.04
+      { autoAlpha: 1, y: 0, duration: 0.28, ease: 'power3.out' },
+      rollStart + rollDur - 0.02
     );
 
-    // ACT 3 (2.60s -> 4.20s): Clean Submerge of SUTANNN13 -> Cinema 4D Orbit around 3D Extruded WELCOME
-    const swapAt = 2.6;
+    // ACT 3 (1.85s -> 2.74s): Clean Submerge -> 3D Extruded WELCOME + Portal Ring Alignment
+    const swapAt = 1.85;
+    const act12PosTargets = act12Refl ? [act12Main.position, act12Refl.position] : [act12Main.position];
 
-    // Sink SUTANNN13, coin, and rail below the obsidian floor cleanly before showing WELCOME
-    tl.to(
-      captionOneRef.current,
-      { autoAlpha: 0, y: -10, duration: 0.22, ease: 'power2.in' },
-      swapAt
-    )
-      .to(
-        [act12Main.position, act12Refl.position],
-        { y: -1.45, duration: 0.3, ease: 'power3.in' },
-        swapAt
-      )
-      .to(
-        railMesh.scale,
-        { x: 0.0001, duration: 0.24, ease: 'power2.in' },
-        swapAt
-      )
+    tl.to(captionOneRef.current, { autoAlpha: 0, y: -8, duration: 0.18, ease: 'power2.in' }, swapAt)
+      .to(act12PosTargets, { y: -1.45, duration: 0.22, ease: 'power3.in' }, swapAt)
+      .to(railMesh.scale, { x: 0.0001, duration: 0.18, ease: 'power2.in' }, swapAt)
       .call(
         () => {
           act12Main.visible = false;
-          act12Refl.visible = false;
+          if (act12Refl) act12Refl.visible = false;
           act3Main.visible = true;
-          act3Refl.visible = true;
+          if (act3Refl) act3Refl.visible = true;
         },
         [],
-        swapAt + 0.31
+        swapAt + 0.23
       );
 
-    // Sculpted 3D WELCOME letters rise sequentially out of the glossy floor
-    const welcomeStart = swapAt + 0.32; // 2.92s
+    const welcomeStart = swapAt + 0.24; // 2.09s
     welcome3D.rigs.forEach((rig, idx) => {
-      const tAt = welcomeStart + idx * 0.04;
-      tl.to(
-        [rig.main.position, rig.refl.position],
-        { y: 0, duration: 0.54, ease: 'expo.out' },
-        tAt
-      ).to(
-        [rig.main.rotation, rig.refl.rotation],
-        { x: 0, duration: 0.5, ease: 'expo.out' },
+      const tAt = welcomeStart + idx * 0.028;
+      const posTargets = rig.refl ? [rig.main.position, rig.refl.position] : [rig.main.position];
+      const rotTargets = rig.refl ? [rig.main.rotation, rig.refl.rotation] : [rig.main.rotation];
+      tl.to(posTargets, { y: 0, duration: 0.4, ease: 'expo.out' }, tAt).to(
+        rotTargets,
+        { x: 0, duration: 0.38, ease: 'expo.out' },
         tAt
       );
     });
 
-    // Cinema 4D Orbital Camera Move + Rotating Dark Arch + Sweeping Ember Specular Light!
+    // Sweep camera into exact Z-axis center alignment with WELCOME & the obsidian-ember portal ring.
     tl.to(
       camState,
-      {
-        x: -2.45,
-        y: 1.75,
-        z: 7.4,
-        lookX: 0,
-        lookY: 0.56,
-        duration: 0.48,
-        ease: 'power3.out',
-      },
-      swapAt + 0.14
+      { x: -1.85, y: 1.56, z: 6.85, lookX: 0, lookY: 0.56, duration: 0.34, ease: 'power3.out' },
+      swapAt + 0.1
     )
       .to(
         camState,
-        {
-          x: 2.3,
-          y: 1.18,
-          z: 6.1,
-          lookX: 0,
-          lookY: 0.52,
-          duration: 0.94,
-          ease: 'sine.inOut',
-        },
-        welcomeStart + 0.32
+        { x: 0, y: 0.78, z: 5.75, lookX: 0, lookY: 0.54, duration: 0.46, ease: 'sine.inOut' },
+        welcomeStart + 0.2
       )
       .to(
         archState,
-        {
-          scale: 1,
-          rotX: 0.18,
-          rotY: 0.45,
-          rotZ: 1.1,
-          duration: 1.22,
-          ease: 'power2.out',
-        },
+        { scale: 1.02, rotX: 0.08, rotY: 0.08, rotZ: 0.85, duration: 0.66, ease: 'power2.out' },
         welcomeStart
       )
-      // Ember spotlight sweeps left -> right across the thick metallic bevels of WELCOME!
-      .set(emberLight.position, { x: -4.2, y: 1.35, z: 1.65 }, welcomeStart)
+      .set(emberLight.position, { x: -4.0, y: 1.35, z: 1.65 }, welcomeStart)
       .to(
         emberLight.position,
-        {
-          x: 4.2,
-          y: 1.15,
-          z: 1.9,
-          duration: 1.18,
-          ease: 'sine.inOut',
-        },
-        welcomeStart + 0.04
+        { x: 3.8, y: 1.15, z: 1.85, duration: 0.64, ease: 'sine.inOut' },
+        welcomeStart + 0.02
       )
       .to(
         captionTwoRef.current,
-        {
-          autoAlpha: 1,
-          y: 0,
-          duration: 0.36,
-          ease: 'power3.out',
-        },
-        welcomeStart + 0.26
+        { autoAlpha: 1, y: 0, duration: 0.26, ease: 'power3.out' },
+        welcomeStart + 0.18
       );
 
-    // ACT 4 (4.18s -> 5.24s): Continuous Optical Z-Axis Dissolve into Hero Stage
-    // Eliminates the dead empty-orange veil pause: as the 3D obsidian studio glides forward
-    // and thins, the real Hero stage rises directly behind it in one unbroken breath.
-    const exitAt = 4.18;
+    // ACT 4 (2.74s -> 3.78s): Continuous Z-Axis Portal Fly-Through into Hero Stage
+    // Single-layer dissolve ONLY in the final 0.36s; Hero rises along the same forward Z vector.
+    const exitAt = 2.74;
+    const act3PosTargets = act3Refl ? [act3Main.position, act3Refl.position] : [act3Main.position];
 
     tl.to(
       captionTwoRef.current,
-      { autoAlpha: 0, y: 8, duration: 0.28, ease: 'power2.out' },
+      { autoAlpha: 0, y: 8, duration: 0.2, ease: 'power2.out' },
       exitAt
     )
-      // Smooth cinema push-in toward WELCOME (restrained FOV shift keeps optical lines natural)
+      .call(
+        () => {
+          setShowSkipControl(false);
+        },
+        [],
+        exitAt
+      )
+      // Camera accelerates forward straight through WELCOME & the obsidian-ember arch ring.
       .to(
         camState,
         {
           x: 0,
-          y: 0.62,
-          z: 2.35,
+          y: 0.56,
+          z: -0.65,
           lookX: 0,
-          lookY: 0.56,
-          fov: 46,
+          lookY: 0.54,
+          lookZ: -4.5,
+          fov: 62,
           duration: 0.86,
-          ease: 'power2.inOut',
+          ease: 'power3.in',
         },
         exitAt
       )
-      // Gentle buoyancy lift on WELCOME + arch as the 3D scene exhales
+      // Portal ring expands outward around the lens like a physical aperture.
       .to(
-        [act3Main.position, act3Refl.position],
+        archState,
         {
-          y: 0.12,
+          scale: 2.35,
+          rotX: 0,
+          rotY: 0,
+          rotZ: 1.35,
           duration: 0.82,
-          ease: 'power2.inOut',
+          ease: 'power3.in',
         },
-        exitAt + 0.04
-      )
-      // Warm ember specular bloom kisses WELCOME bevels right into Hero's ember horizon
-      .to(
-        emberLight,
-        {
-          intensity: 17,
-          duration: 0.34,
-          ease: 'sine.out',
-        },
-        exitAt + 0.04
+        exitAt + 0.06
       )
       .to(
-        emberLight,
-        {
-          intensity: 0,
-          duration: 0.44,
-          ease: 'power2.inOut',
-        },
-        exitAt + 0.38
+        act3PosTargets,
+        { y: 0.06, duration: 0.72, ease: 'power2.in' },
+        exitAt + 0.04
       )
-      // Begin Hero stage choreography the exact moment the 3D obsidian canvas starts thinning
+      // Warm ember specular bloom inside the portal bevels primes the eye for Hero's ember gradient.
+      .to(
+        emberLight,
+        { intensity: 22, duration: 0.44, ease: 'sine.out' },
+        exitAt + 0.08
+      )
+      .to(
+        emberLight.position,
+        { x: 0, y: 0.8, z: -0.8, duration: 0.54, ease: 'power2.inOut' },
+        exitAt + 0.06
+      )
+      // Signal Hero stage to arrive forward along the same Z vector right before the single-layer dissolve.
       .call(
         () => {
-          dispatchHandoff();
+          dispatchHandoff('portal');
         },
         [],
-        exitAt + 0.14
+        exitAt + 0.62 // 3.36s
       )
-      // Single GPU-only optical dissolve of the 3D canvas directly into the Hero behind it
-      // Shares the subtle upward-forward drift vector with Hero's incoming stage for continuous camera motion
+      // Single-layer GPU dissolve in the final 0.36s (zero stacked scrim or orange veil haze).
       .to(
         canvasRef.current,
         {
           opacity: 0,
-          scale: 1.075,
-          y: -14,
-          duration: 0.82,
-          ease: 'power3.inOut',
-          force3D: true,
-        },
-        exitAt + 0.14
-      )
-      // Soft atmospheric ember-horizon breath peaking at dissolve midpoint (never hides the Hero)
-      .to(
-        emberBridgeRef.current,
-        {
-          opacity: 0.22,
-          scale: 1,
+          scale: 1.12,
           duration: 0.36,
-          ease: 'sine.out',
+          ease: 'power2.inOut',
           force3D: true,
         },
-        exitAt + 0.22
+        exitAt + 0.66 // 3.40s -> 3.76s
       )
-      .to(
-        emberBridgeRef.current,
-        {
-          opacity: 0,
-          duration: 0.46,
-          ease: 'power2.out',
-          force3D: true,
-        },
-        exitAt + 0.58
-      )
-      // Freeze WebGL render loop the exact instant the canvas reaches opacity 0 & unlock scroll
+      // Freeze WebGL render loop the exact instant canvas reaches opacity 0 & unlock scroll.
       .call(
         () => {
           stopRenderLoop = true;
           if (canvasRef.current) {
             canvasRef.current.style.visibility = 'hidden';
           }
-          dispatchComplete();
+          dispatchComplete('portal');
           lenisRef.current?.start();
         },
         [],
-        exitAt + 0.96
+        exitAt + 1.04 // 3.78s
       );
 
-    // --- 60fps Render Loop ---
-    let rafId = 0;
-    const syncAndRender = () => {
-      if (stopRenderLoop) return;
-      // Sync coin 4-axis rig (main + mirrored floor reflection)
-      coinMain.travel.position.x = coinState.x;
-      coinRefl.travel.position.x = coinState.x;
+      // --- 60fps Render Loop ---
+      let rafId = 0;
+      const syncAndRender = () => {
+        if (stopRenderLoop || disposed) return;
+        coinMain.travel.position.x = coinState.x;
+        coinMain.bounce.position.y = coinState.y;
+        coinMain.bounce.scale.set(coinState.sx, coinState.sy, 1);
+        coinMain.roll.rotation.z = coinState.rollZ;
+        coinMain.flip.rotation.y = coinState.flipY;
 
-      coinMain.bounce.position.y = coinState.y;
-      coinRefl.bounce.position.y = coinState.y;
-      coinMain.bounce.scale.set(coinState.sx, coinState.sy, 1);
-      coinRefl.bounce.scale.set(coinState.sx, coinState.sy, 1);
-
-      coinMain.roll.rotation.z = coinState.rollZ;
-      coinRefl.roll.rotation.z = coinState.rollZ;
-
-      coinMain.flip.rotation.y = coinState.flipY;
-      coinRefl.flip.rotation.y = coinState.flipY;
-
-      // Sync sculpted arch ring (main + reflection)
-      archGroupMain.scale.setScalar(archState.scale);
-      archGroupMain.rotation.set(archState.rotX, archState.rotY, archState.rotZ);
-      archGroupRefl.scale.setScalar(archState.scale);
-      archGroupRefl.rotation.set(archState.rotX, archState.rotY, archState.rotZ);
-
-      // Sync perspective camera with responsive portrait framing (preserves reflection angle & horizontal margins)
-      const camX = camState.x * Math.min(1.6, 1 + (vpScale - 1) * 0.28);
-      const camY = camState.lookY + (camState.y - camState.lookY) * Math.min(2.1, 1 + (vpScale - 1) * 0.45);
-      camera.position.set(camX, camY, camState.z * vpScale);
-      if (Math.abs(camera.fov - camState.fov) > 0.05) {
-        camera.fov = camState.fov;
-        camera.updateProjectionMatrix();
-      }
-      camera.lookAt(camState.lookX, camState.lookY, camState.lookZ);
-
-      renderer.render(scene, camera);
-      if (!firstFrameRendered) {
-        firstFrameRendered = true;
-        // Canvas now paints opaque #050505; hide static SSR backdrop and begin timeline from exact t=0
-        if (backdropRef.current) {
-          backdropRef.current.style.display = 'none';
+        if (coinRefl) {
+          coinRefl.travel.position.x = coinState.x;
+          coinRefl.bounce.position.y = coinState.y;
+          coinRefl.bounce.scale.set(coinState.sx, coinState.sy, 1);
+          coinRefl.roll.rotation.z = coinState.rollZ;
+          coinRefl.flip.rotation.y = coinState.flipY;
         }
-        tl.play(0);
-      }
-      rafId = window.requestAnimationFrame(syncAndRender);
-    };
-    syncAndRender();
 
-    const onResize = () => {
-      const w = window.innerWidth;
-      const h = Math.max(1, window.innerHeight);
-      vpScale = getViewportScale(w, h);
-      fog.near = 8.2 * vpScale;
-      fog.far = 8.2 * vpScale + 15;
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h, false);
+        archGroupMain.scale.setScalar(archState.scale);
+        archGroupMain.rotation.set(archState.rotX, archState.rotY, archState.rotZ);
+        if (archGroupRefl) {
+          archGroupRefl.scale.setScalar(archState.scale);
+          archGroupRefl.rotation.set(archState.rotX, archState.rotY, archState.rotZ);
+        }
+
+        const camX = camState.x * Math.min(1.6, 1 + (vpScale - 1) * 0.28);
+        const camY = camState.lookY + (camState.y - camState.lookY) * Math.min(2.1, 1 + (vpScale - 1) * 0.45);
+        camera.position.set(camX, camY, camState.z * vpScale);
+        if (Math.abs(camera.fov - camState.fov) > 0.05) {
+          camera.fov = camState.fov;
+          camera.updateProjectionMatrix();
+        }
+        camera.lookAt(camState.lookX, camState.lookY, camState.lookZ);
+
+        renderer.render(scene, camera);
+        if (!firstFrameRendered) {
+          firstFrameRendered = true;
+          if (backdropRef.current) {
+            backdropRef.current.style.display = 'none';
+          }
+          window.dispatchEvent(new CustomEvent('preloader:ready'));
+          tl.play(0);
+        }
+        rafId = window.requestAnimationFrame(syncAndRender);
+      };
+      syncAndRender();
+
+      const onResize = () => {
+        const w = window.innerWidth;
+        const h = Math.max(1, window.innerHeight);
+        vpScale = getViewportScale(w, h);
+        fog.near = 8.2 * vpScale;
+        fog.far = 8.2 * vpScale + 15;
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h, false);
+      };
+      window.addEventListener('resize', onResize);
+
+      cleanupScene = () => {
+        window.cancelAnimationFrame(rafId);
+        window.removeEventListener('resize', onResize);
+        tl.kill();
+        geometries.forEach((g) => g.dispose());
+        materials.forEach((m) => m.dispose());
+        envRT.dispose();
+        renderer.dispose();
+      };
     };
-    window.addEventListener('resize', onResize);
+
+    // Let React commit and paint frame 1 (including the Skip intro button) before WebGL compiles shaders.
+    initRafId = window.requestAnimationFrame(() => {
+      bootTimerId = window.setTimeout(bootWebGLScene, 0);
+    });
 
     return () => {
-      window.cancelAnimationFrame(rafId);
-      window.removeEventListener('resize', onResize);
+      disposed = true;
+      stopRenderLoop = true;
+      skipActionRef.current = null;
+      window.cancelAnimationFrame(initRafId);
+      if (bootTimerId !== undefined) window.clearTimeout(bootTimerId);
+      window.removeEventListener('keydown', onKeyDown);
       if (unmountTimer !== undefined) window.clearTimeout(unmountTimer);
       const cic = (window as Window & { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback;
       if (idleHandle !== undefined && cic) cic(idleHandle);
-      tl.kill();
-      geometries.forEach((g) => g.dispose());
-      materials.forEach((m) => m.dispose());
-      envRT.dispose();
-      renderer.dispose();
+      cleanupScene?.();
       lenisRef.current?.start();
     };
   }, [skip]);
@@ -1134,28 +1104,22 @@ export default function Preloader({ onComplete }: PreloaderProps) {
     <div
       ref={rootRef}
       className="preloader-root fixed inset-0 h-[100dvh] z-[9999] pointer-events-none select-none overflow-hidden"
-      aria-hidden="true"
     >
-      {/* Solid #050505 SSR/fallback backdrop; removed on first WebGL frame so Act 4 dissolves directly to Hero */}
-      <div ref={backdropRef} className="pointer-events-none absolute inset-0 z-0 bg-[#050505]" />
+      {/* Solid #050505 SSR/fallback backdrop; removed on first WebGL frame so Act 4 dissolves straight into Hero */}
+      <div ref={backdropRef} aria-hidden="true" className="pointer-events-none absolute inset-0 z-0 bg-[#050505]" />
 
       {/* Real-time Three.js WebGL Physical 3D Studio Canvas */}
-      <canvas ref={canvasRef} className="relative z-10 block h-full w-full will-change-[transform,opacity]" />
-
-      {/* Subtle Warm Ember-Horizon Atmospheric Breath bridging obsidian -> ember luminance */}
-      <div
-        ref={emberBridgeRef}
-        className="pointer-events-none absolute inset-0 z-15 opacity-0 will-change-[transform,opacity]"
-        style={{
-          backgroundImage: `
-            radial-gradient(62% 52% at 50% 48%, rgba(240, 100, 13, 0.55) 0%, rgba(176, 18, 5, 0.24) 48%, rgba(24, 13, 8, 0) 80%),
-            radial-gradient(50% 44% at 88% 10%, rgba(240, 100, 13, 0.35) 0%, rgba(240, 100, 13, 0) 70%)
-          `,
-        }}
+      <canvas
+        ref={canvasRef}
+        aria-hidden="true"
+        className="relative z-10 block h-full w-full will-change-[transform,opacity]"
       />
 
-      {/* Minimal Restraint HUD Captions (no clutter, no fake telemetry) */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-10 z-20 flex justify-center px-6 sm:bottom-12">
+      {/* Minimal Restraint HUD Captions */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-16 z-20 flex justify-center px-6 sm:bottom-12"
+      >
         <div
           ref={captionOneRef}
           data-pl-caption="one"
@@ -1172,6 +1136,21 @@ export default function Preloader({ onComplete }: PreloaderProps) {
           Sutan Arlie Johan / Portfolio 2026
         </div>
       </div>
+
+      {/* Minimal Keyboard-Accessible Skip Intro Control */}
+      {showSkipControl && (
+        <button
+          ref={skipBtnRef}
+          type="button"
+          onClick={handleSkipClick}
+          className="pointer-events-auto absolute bottom-5 right-5 z-30 inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-white/15 bg-[#0a0a0c]/80 px-4 text-xs font-medium tracking-[0.04em] text-white/85 backdrop-blur-md transition-colors hover:border-[#F0640D] hover:bg-[#16161A] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F0640D] focus-visible:ring-offset-2 focus-visible:ring-offset-[#050505] sm:bottom-8 sm:right-8 sm:min-h-10"
+        >
+          <span>Skip intro</span>
+          <kbd className="hidden rounded border border-white/20 bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-white/65 sm:inline">
+            Esc
+          </kbd>
+        </button>
+      )}
     </div>
   );
 }

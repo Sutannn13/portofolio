@@ -75,7 +75,6 @@ export default function Hero() {
   const heroRef = useRef<HTMLElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
-  const introScrimRef = useRef<HTMLDivElement | null>(null);
   const imgParallaxRef = useRef<HTMLDivElement | null>(null);
   const textParallaxRef = useRef<HTMLDivElement | null>(null);
   const line1Ref = useRef<HTMLDivElement | null>(null);
@@ -114,14 +113,12 @@ export default function Hero() {
   }, []);
 
   useEffect(() => {
-    if (!hasHeroIntroPlayedOnce) {
-      lenis?.stop();
-    } else {
+    if (hasHeroIntroPlayedOnce || introRunRef.current) {
       lenis?.start();
     }
   }, [lenis]);
 
-  // Choreographed Intro Timeline (synchronized directly with Preloader Act 4 optical dissolve)
+  // Choreographed Intro Timeline (synchronized with Preloader Act 4 Z-axis portal fly-through)
   useEffect(() => {
     let tl: gsap.core.Timeline | null = null;
     const prefersReducedMotion =
@@ -137,9 +134,6 @@ export default function Hero() {
       setSkipIntroAnim(true);
       if (containerRef.current) gsap.set(containerRef.current, { scale: 1 });
       if (stageRef.current) gsap.set(stageRef.current, { scale: 1, y: 0, clearProps: 'willChange' });
-      if (introScrimRef.current) {
-        gsap.set(introScrimRef.current, { opacity: 0, display: 'none' });
-      }
       if (line1Ref.current) gsap.set(line1Ref.current, { opacity: 1, y: 0, clearProps: 'willChange' });
       if (line2Ref.current) gsap.set(line2Ref.current, { opacity: 1, y: 0, clearProps: 'willChange' });
       if (subCopyRef.current) gsap.set(subCopyRef.current, { opacity: 1, y: 0, clearProps: 'willChange' });
@@ -169,53 +163,67 @@ export default function Hero() {
       };
     }
 
-    // Stage initial hidden state cleanly on GPU-only properties (zero layout/mask thrash)
+    // Stage initial hidden state on GPU-only properties aligned to forward Z-axis arrival (scale < 1 -> 1).
     if (stageRef.current && !prefersReducedMotion) {
       gsap.set(stageRef.current, {
-        scale: 1.038,
-        y: 18,
+        scale: 0.94,
+        y: 12,
         force3D: true,
         willChange: 'transform',
       });
     }
-    if (introScrimRef.current) {
-      gsap.set(introScrimRef.current, {
-        opacity: prefersReducedMotion ? 0 : 0.72,
-        display: prefersReducedMotion ? 'none' : 'block',
-      });
-    }
     if (line1Ref.current) {
-      gsap.set(line1Ref.current, { opacity: 0, y: prefersReducedMotion ? 0 : 22, force3D: true });
+      gsap.set(line1Ref.current, { opacity: 0, y: prefersReducedMotion ? 0 : 18, force3D: true });
     }
     if (line2Ref.current) {
-      gsap.set(line2Ref.current, { opacity: 0, y: prefersReducedMotion ? 0 : 18, force3D: true });
+      gsap.set(line2Ref.current, { opacity: 0, y: prefersReducedMotion ? 0 : 14, force3D: true });
     }
     if (subCopyRef.current) {
       gsap.set(subCopyRef.current, { opacity: 1 });
       const items = getSubCopyItems();
       if (items.length) {
-        gsap.set(items, { opacity: 0, y: prefersReducedMotion ? 0 : 14, force3D: true });
+        gsap.set(items, { opacity: 0, y: prefersReducedMotion ? 0 : 12, force3D: true });
       }
     }
     if (revealImgRef.current) {
       gsap.set(revealImgRef.current, {
         opacity: 0,
-        scale: prefersReducedMotion ? 1 : 1.045,
-        y: prefersReducedMotion ? 0 : 38,
+        scale: prefersReducedMotion ? 1 : 0.93,
+        y: prefersReducedMotion ? 0 : 24,
         force3D: true,
         willChange: 'transform,opacity',
       });
     }
+    // Keep header staged hidden up front so it never flashes at opacity 1 before animating in.
+    const initialHeaderEl = document.getElementById('header');
+    if (initialHeaderEl) {
+      gsap.set(initialHeaderEl, {
+        y: prefersReducedMotion ? 0 : -10,
+        yPercent: 0,
+        opacity: 0,
+      });
+    }
 
-    const startHeroIntro = () => {
+    type HandoffMode = 'portal' | 'quick' | 'reduced';
+
+    const startHeroIntro = (mode: HandoffMode = 'portal') => {
       if (introRunRef.current) return;
       introRunRef.current = true;
       hasHeroIntroPlayedOnce = true;
 
-      if (prefersReducedMotion) {
+      if (prefersReducedMotion || mode === 'reduced') {
         setSkipIntroAnim(true);
         setStartH1(true);
         setStartH2(true);
+        if (stageRef.current) gsap.set(stageRef.current, { scale: 1, y: 0, clearProps: 'willChange,transform' });
+        if (revealImgRef.current) gsap.set(revealImgRef.current, { scale: 1, y: 0 });
+        if (line1Ref.current) gsap.set(line1Ref.current, { y: 0 });
+        if (line2Ref.current) gsap.set(line2Ref.current, { y: 0 });
+        const items = getSubCopyItems();
+        if (items.length) gsap.set(items, { y: 0 });
+        const headerEl = document.getElementById('header');
+        if (headerEl) gsap.set(headerEl, { y: 0, yPercent: 0 });
+
         tl = gsap.timeline({
           onComplete: () => {
             lenisRef.current?.start();
@@ -226,22 +234,28 @@ export default function Hero() {
           revealImgRef.current,
           line1Ref.current,
           line2Ref.current,
-          ...getSubCopyItems(),
-          document.getElementById('header'),
+          ...items,
+          headerEl,
         ].filter(Boolean);
-        tl.to(targets, { opacity: 1, duration: 0.28, ease: 'power2.out' }, 0);
+        tl.to(targets, { opacity: 1, duration: 0.26, ease: 'power2.out' }, 0);
         return;
       }
 
+      const isQuick = mode === 'quick';
       const subItems = getSubCopyItems();
+
+      // When arriving via quick reload or Skip, tighten initial travel slightly so ~0.95s feels crisp.
+      if (isQuick && stageRef.current) {
+        gsap.set(stageRef.current, { scale: 0.96, y: 8, force3D: true });
+      }
+      if (isQuick && revealImgRef.current) {
+        gsap.set(revealImgRef.current, { scale: 0.96, y: 16, force3D: true });
+      }
 
       tl = gsap.timeline({
         onComplete: () => {
           if (stageRef.current) {
             gsap.set(stageRef.current, { clearProps: 'willChange,transform' });
-          }
-          if (introScrimRef.current) {
-            gsap.set(introScrimRef.current, { display: 'none' });
           }
           if (revealImgRef.current) {
             gsap.set(revealImgRef.current, { clearProps: 'willChange' });
@@ -259,27 +273,14 @@ export default function Hero() {
         },
       });
 
-      // 1. Atmospheric obsidian scrim exhales into warm ember radiance in lockstep with 3D canvas dissolve
-      if (introScrimRef.current) {
-        tl.to(
-          introScrimRef.current,
-          {
-            opacity: 0,
-            duration: 0.96,
-            ease: 'power2.out',
-          },
-          0
-        );
-      }
-
-      // 2. Continuous Z-axis telephoto & upward settle — matches outgoing 3D camera drift vector
+      // 1. Forward Z-axis stage arrival (0.94 -> 1.0) continuing Preloader camera momentum seamlessly.
       if (stageRef.current) {
         tl.to(
           stageRef.current,
           {
             scale: 1,
             y: 0,
-            duration: 1.38,
+            duration: isQuick ? 0.68 : 0.88,
             ease: 'expo.out',
             force3D: true,
           },
@@ -287,7 +288,7 @@ export default function Hero() {
         );
       }
 
-      // 3. Portrait emerges on pure GPU transform+opacity (zero per-frame mask re-rasterization)
+      // 2. Hero portrait rides forward right through the opening portal before TechText wakes up.
       if (revealImgRef.current) {
         tl.to(
           revealImgRef.current,
@@ -295,104 +296,127 @@ export default function Hero() {
             opacity: 1,
             scale: 1,
             y: 0,
-            duration: 1.45,
+            duration: isQuick ? 0.76 : 0.94,
             ease: 'expo.out',
             force3D: true,
           },
-          0.16
+          0.04
         );
       }
 
-      // 4. Primary headline ("SUTAN ARLIE") glides in & types right as the 3D scene clears
-      tl.call(() => setStartH1(true), undefined, 0.26);
+      // On portal handoff, wait until WebGL stops rendering (t = 0.42s) before starting 2D Canvas TechText
+      // so WebGL PBR and TechText particles never compete for GPU frames.
+      const typeBase = isQuick ? 0.12 : 0.42;
+
+      // 3. Primary headline ("SUTAN ARLIE") enters cleanly after WebGL has fully stopped.
+      tl.call(() => setStartH1(true), undefined, typeBase);
       if (line1Ref.current) {
         tl.to(
           line1Ref.current,
           {
             opacity: 1,
             y: 0,
-            duration: 1.1,
+            duration: isQuick ? 0.64 : 0.72,
             ease: 'expo.out',
             force3D: true,
           },
-          0.26
+          typeBase
         );
       }
 
-      // 5. Secondary headline ("FULL-STACK & AI") assembles seamlessly using pre-warmed particle cells
-      tl.call(() => setStartH2(true), undefined, 0.38);
+      // 4. Secondary headline ("FULL-STACK & AI") assembles using pre-warmed cells.
+      const h2At = typeBase + 0.12;
+      tl.call(() => setStartH2(true), undefined, h2At);
       if (line2Ref.current) {
         tl.to(
           line2Ref.current,
           {
             opacity: 1,
             y: 0,
-            duration: 1.1,
+            duration: isQuick ? 0.64 : 0.72,
             ease: 'expo.out',
             force3D: true,
           },
-          0.38
+          h2At
         );
       }
 
-      // 6. Top navigation bar glides softly into frame with restrained vertical travel
-      tl.call(
-        () => {
-          const headerEl = document.getElementById('header');
-          if (!headerEl) return;
-          gsap.fromTo(
-            headerEl,
-            { y: -12, yPercent: 0, opacity: 0 },
-            {
-              y: 0,
-              yPercent: 0,
-              opacity: 1,
-              duration: 1.0,
-              ease: 'expo.out',
-              overwrite: 'auto',
-              force3D: true,
-            }
-          );
-        },
-        undefined,
-        0.42
-      );
-
-      // 7. Right editorial sub-copy settles in with crisp rhythmic stagger
+      // 5. Right editorial sub-copy settles in with restrained stagger.
+      const subAt = typeBase + 0.18;
       if (subItems.length) {
         tl.to(
           subItems,
           {
             opacity: 1,
             y: 0,
-            duration: 0.95,
-            stagger: 0.09,
+            duration: isQuick ? 0.58 : 0.68,
+            stagger: 0.07,
             ease: 'expo.out',
             force3D: true,
           },
-          0.48
+          subAt
         );
       }
 
-      // 8. Unlock Lenis smooth scroll cleanly once the optical handoff is complete
-      tl.call(() => lenisRef.current?.start(), undefined, 0.76);
+      // 6. Top navigation bar glides smoothly into place (already staged at opacity 0 -> zero flash).
+      const headerAt = typeBase + 0.24;
+      const headerEl = document.getElementById('header');
+      if (headerEl) {
+        tl.to(
+          headerEl,
+          {
+            y: 0,
+            yPercent: 0,
+            opacity: 1,
+            duration: isQuick ? 0.58 : 0.68,
+            ease: 'expo.out',
+            overwrite: 'auto',
+            force3D: true,
+          },
+          headerAt
+        );
+      }
+
+      // 7. Guarantee Lenis smooth scroll is unlocked immediately once portal handoff completes.
+      tl.call(() => lenisRef.current?.start(), undefined, isQuick ? 0.05 : 0.44);
     };
 
-    window.addEventListener('preloader:handoff', startHeroIntro);
-    window.addEventListener('preloader:complete', startHeroIntro);
-    window.addEventListener('ppt:arrive', startHeroIntro);
+    const onHandoff = (e: Event) => {
+      const mode = (e as CustomEvent<{ mode?: HandoffMode }>).detail?.mode ?? 'portal';
+      startHeroIntro(mode);
+    };
+    const onComplete = (e: Event) => {
+      const mode = (e as CustomEvent<{ mode?: HandoffMode }>).detail?.mode ?? 'quick';
+      startHeroIntro(mode);
+    };
+    const onArrive = () => startHeroIntro('quick');
 
-    const fallbackTimer = setTimeout(() => {
+    let fallbackTimer = window.setTimeout(() => {
       if (!introRunRef.current) {
-        startHeroIntro();
+        startHeroIntro('quick');
       }
-    }, 9500);
+    }, 12000);
+
+    const onPreloaderReady = () => {
+      window.clearTimeout(fallbackTimer);
+      fallbackTimer = window.setTimeout(() => {
+        if (!introRunRef.current) {
+          startHeroIntro('quick');
+        }
+      }, 12000);
+    };
+
+    window.addEventListener('preloader:ready', onPreloaderReady);
+    window.addEventListener('preloader:handoff', onHandoff);
+    window.addEventListener('preloader:complete', onComplete);
+    window.addEventListener('ppt:arrive', onArrive);
 
     return () => {
-      window.removeEventListener('preloader:handoff', startHeroIntro);
-      window.removeEventListener('preloader:complete', startHeroIntro);
-      window.removeEventListener('ppt:arrive', startHeroIntro);
-      clearTimeout(fallbackTimer);
+      window.removeEventListener('preloader:ready', onPreloaderReady);
+      window.removeEventListener('preloader:handoff', onHandoff);
+      window.removeEventListener('preloader:complete', onComplete);
+      window.removeEventListener('ppt:arrive', onArrive);
+      window.clearTimeout(fallbackTimer);
       tl?.kill();
     };
   }, []);
@@ -582,14 +606,7 @@ export default function Hero() {
           `,
         }}
       >
-        {/* Obsidian-to-Ember Atmospheric Scrim — dissolves smoothly in lockstep with Preloader Act 4 */}
-        <div
-          ref={introScrimRef}
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 z-[1] bg-[#050505] opacity-0"
-        />
-
-        {/* Inner Depth Stage — owns intro telephoto settle without colliding with ScrollTrigger scale */}
+        {/* Inner Depth Stage — owns forward Z-axis portal arrival without colliding with ScrollTrigger scale */}
         <div
           ref={stageRef}
           className="relative z-[2] w-full h-full flex justify-between items-center px-[4vw] max-[1025px]:px-[5vw] max-[1025px]:items-start max-[1025px]:pt-[30vw]"
@@ -615,8 +632,8 @@ export default function Hero() {
                   dashGap={2}
                   specks={16}
                   intro={skipIntroAnim ? 'none' : startH1 ? 'type' : 'none'}
-                  introDuration={1.25}
-                  introDelay={0.02}
+                  introDuration={0.88}
+                  introDelay={0.01}
                   paused={!skipIntroAnim && !startH1}
                   clickKick
                   draggable
@@ -640,8 +657,8 @@ export default function Hero() {
                   dashGap={2}
                   specks={12}
                   intro={skipIntroAnim ? 'none' : startH2 ? 'assemble' : 'none'}
-                  introDuration={1.35}
-                  introDelay={0.02}
+                  introDuration={0.94}
+                  introDelay={0.01}
                   paused={!skipIntroAnim && !startH2}
                   prewarmAssemble={!skipIntroAnim}
                   clickKick
