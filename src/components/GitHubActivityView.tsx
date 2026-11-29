@@ -19,6 +19,7 @@ import {
   type GitHubRepository,
 } from '@/content/github-activity';
 import SegmentedControl, { type TabOption } from './SegmentedControl';
+import LanguageIcon, { hasLanguageIcon } from './LanguageIcon';
 
 if (typeof window !== 'undefined') {
   gsap.registerPlugin(ScrollTrigger);
@@ -1049,21 +1050,72 @@ export default function GitHubActivityView() {
                 </div>
               </div>
 
-              <div className="mb-5 flex flex-wrap gap-1.5">
-                {availableLanguages.map((lang) => (
-                  <button
-                    key={lang}
-                    type="button"
-                    onClick={() => setLangFilter(lang)}
-                    className={`min-h-[38px] cursor-pointer rounded-full px-3.5 py-2 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D] sm:min-h-0 sm:py-1.5 ${
-                      langFilter === lang
-                        ? 'bg-white font-medium text-[#070707]'
-                        : 'bg-white/[0.04] text-white/60 hover:bg-white/[0.09] hover:text-white'
-                    }`}
-                  >
-                    {lang}
-                  </button>
-                ))}
+              <div
+                role="group"
+                aria-label="Filter repositories by language"
+                className="mb-5 flex flex-wrap items-center gap-2"
+              >
+                {availableLanguages.map((lang) => {
+                  const isSelected = langFilter === lang;
+                  const isIconTile = lang !== 'All' && hasLanguageIcon(lang);
+
+                  if (isIconTile) {
+                    return (
+                      <button
+                        key={lang}
+                        type="button"
+                        onClick={() => setLangFilter((prev) => (prev === lang ? 'All' : lang))}
+                        aria-label={`Filter repositories by ${lang}`}
+                        aria-pressed={isSelected}
+                        title={lang}
+                        className={`group/lang relative inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-xl border transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D] focus-visible:ring-offset-2 focus-visible:ring-offset-[#070707] sm:h-10 sm:w-10 ${
+                          isSelected
+                            ? 'border-[#F16B0D] bg-[#16161A] shadow-[0_0_0_1px_rgba(241,107,13,0.4)]'
+                            : 'border-white/[0.09] bg-white/[0.04] hover:border-white/25 hover:bg-white/[0.09]'
+                        }`}
+                      >
+                        <LanguageIcon
+                          language={lang}
+                          className={`${
+                            lang.toLowerCase() === 'php' ? 'h-6 w-7' : 'h-5 w-5'
+                          } transition-opacity motion-reduce:transition-none ${
+                            isSelected
+                              ? 'opacity-100'
+                              : 'opacity-85 group-hover/lang:opacity-100 group-focus-visible/lang:opacity-100'
+                          }`}
+                        />
+                        {isSelected && (
+                          <span
+                            aria-hidden="true"
+                            className="absolute bottom-1 left-1/2 h-[2px] w-4 -translate-x-1/2 rounded-full bg-[#F16B0D]"
+                          />
+                        )}
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute -top-9 left-1/2 z-20 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/15 bg-[#16161A] px-2.5 py-1 text-[11px] font-medium text-white opacity-0 shadow-lg transition-opacity duration-150 [@media(hover:hover)]:group-hover/lang:opacity-100 group-focus-visible/lang:opacity-100 motion-reduce:transition-none"
+                        >
+                          {lang}
+                        </span>
+                      </button>
+                    );
+                  }
+
+                  return (
+                    <button
+                      key={lang}
+                      type="button"
+                      onClick={() => setLangFilter(lang)}
+                      aria-pressed={isSelected}
+                      className={`inline-flex h-11 min-w-11 cursor-pointer items-center justify-center rounded-xl border px-3.5 text-xs transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D] focus-visible:ring-offset-2 focus-visible:ring-offset-[#070707] sm:h-10 sm:min-w-10 ${
+                        isSelected
+                          ? 'border-white bg-white font-medium text-[#070707]'
+                          : 'border-white/[0.09] bg-white/[0.04] text-[#D4D4D8] hover:border-white/25 hover:bg-white/[0.09] hover:text-white'
+                      }`}
+                    >
+                      {lang}
+                    </button>
+                  );
+                })}
               </div>
 
               <div className="relative h-px w-full">
