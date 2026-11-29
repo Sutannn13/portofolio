@@ -82,14 +82,14 @@ export default function GitHubActivityTrigger() {
         <div className="grid grid-cols-1 items-center gap-[5vw] py-[5.5vw] lg:grid-cols-12 max-md:gap-10 max-md:py-[10vw]">
           {/* Left Column: Editorial Context & Real-Time Metrics */}
           <div className="flex flex-col items-start lg:col-span-6">
-            <div className="mb-4 inline-flex items-center gap-2.5 rounded-full bg-white/[0.04] px-3.5 py-1.5">
+            <div className="mb-4 inline-flex items-center gap-2.5 text-sm text-white/60">
               <span className="relative flex h-2 w-2">
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#F16B0D] opacity-75" />
                 <span className="relative inline-flex h-2 w-2 rounded-full bg-[#F16B0D]" />
               </span>
-              <span className="font-mono text-[0.78vw] uppercase tracking-[0.24em] text-white/70 max-[1025px]:text-xs">
-                Open Source Telemetry // @{data.profile.login}
-              </span>
+              <span>GitHub Activity</span>
+              <span className="text-white/30">&middot;</span>
+              <span className="text-white/80">@{data.profile.login}</span>
             </div>
 
             <Copy stagger={0.015}>
@@ -107,29 +107,29 @@ export default function GitHubActivityTrigger() {
               view.
             </p>
 
-            {/* Verified Live Telemetry Readout */}
+            {/* Verified Live Metrics */}
             <div className="mt-[2.8vw] grid w-full grid-cols-3 gap-2.5 sm:gap-6 border-t border-white/10 pt-[2vw] max-[1025px]:mt-8 max-[1025px]:pt-6 max-md:gap-2.5 max-md:pt-5">
               <div className="flex flex-col justify-between rounded-2xl bg-white/[0.03] p-3 border border-white/5 sm:rounded-none sm:bg-transparent sm:p-0 sm:border-0 min-w-0">
-                <span className="font-mono text-[9.5px] leading-snug sm:text-[11px] lg:text-[0.72vw] uppercase tracking-[0.06em] sm:tracking-[0.16em] lg:tracking-[0.2em] text-white/45 min-h-[2.4em] sm:min-h-0 flex items-start">
+                <span className="text-xs sm:text-[13px] text-white/50">
                   Contributions (1Y)
                 </span>
-                <p className="mt-2 sm:mt-1 text-2xl sm:text-3xl lg:text-[2.4vw] font-medium leading-none tracking-tight text-white">
+                <p className="mt-2 sm:mt-1.5 text-2xl sm:text-3xl lg:text-[2.4vw] font-medium leading-none tracking-tight tabular-nums text-white">
                   {data.totalContributionsLastYear}
                 </p>
               </div>
               <div className="flex flex-col justify-between rounded-2xl bg-white/[0.03] p-3 border border-white/5 sm:rounded-none sm:bg-transparent sm:p-0 sm:border-0 min-w-0">
-                <span className="font-mono text-[9.5px] leading-snug sm:text-[11px] lg:text-[0.72vw] uppercase tracking-[0.06em] sm:tracking-[0.16em] lg:tracking-[0.2em] text-white/45 min-h-[2.4em] sm:min-h-0 flex items-start">
-                  Public Repos
+                <span className="text-xs sm:text-[13px] text-white/50">
+                  Public repos
                 </span>
-                <p className="mt-2 sm:mt-1 text-2xl sm:text-3xl lg:text-[2.4vw] font-medium leading-none tracking-tight text-white">
+                <p className="mt-2 sm:mt-1.5 text-2xl sm:text-3xl lg:text-[2.4vw] font-medium leading-none tracking-tight tabular-nums text-white">
                   {data.profile.publicRepos}
                 </p>
               </div>
               <div className="flex flex-col justify-between rounded-2xl bg-white/[0.03] p-3 border border-white/5 sm:rounded-none sm:bg-transparent sm:p-0 sm:border-0 min-w-0">
-                <span className="font-mono text-[9.5px] leading-snug sm:text-[11px] lg:text-[0.72vw] uppercase tracking-[0.06em] sm:tracking-[0.16em] lg:tracking-[0.2em] text-white/45 min-h-[2.4em] sm:min-h-0 flex items-start">
-                  Stars Earned
+                <span className="text-xs sm:text-[13px] text-white/50">
+                  Stars earned
                 </span>
-                <p className="mt-2 sm:mt-1 text-2xl sm:text-3xl lg:text-[2.4vw] font-medium leading-none tracking-tight text-[#F16B0D]">
+                <p className="mt-2 sm:mt-1.5 text-2xl sm:text-3xl lg:text-[2.4vw] font-medium leading-none tracking-tight tabular-nums text-[#F16B0D]">
                   {data.totalStars}
                 </p>
               </div>
@@ -172,39 +172,39 @@ export default function GitHubActivityTrigger() {
               />
 
               {/* Top Bar of Deck */}
-              <div className="relative z-10 flex items-center justify-between gap-4 border-b border-white/10 pb-4">
-                <div className="flex items-center gap-3">
+              <div className="relative z-10 flex items-center justify-between gap-3 border-b border-white/10 pb-4 sm:gap-4">
+                <div className="flex min-w-0 items-center gap-3">
                   <svg
                     viewBox="0 0 24 24"
                     width="20"
                     height="20"
                     fill="currentColor"
-                    className="text-white/85"
+                    className="shrink-0 text-white/85"
                     aria-hidden="true"
                   >
                     <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12Z" />
                   </svg>
-                  <div>
-                    <p className="text-sm font-medium text-white">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium text-white">
                       github.com/{data.profile.login}
                     </p>
-                    <p className="font-mono text-[11px] text-white/45">
-                      {data.isLive ? 'Live API Connected' : 'Verified Snapshot'} {'// Active'}{' '}
+                    <p className="truncate text-xs text-white/50">
+                      {data.isLive ? 'Live from GitHub' : 'Verified snapshot'} &middot; Updated{' '}
                       {topThreeRepos[0] ? formatRelativeTime(topThreeRepos[0].pushedAt) : 'recently'}
                     </p>
                   </div>
                 </div>
 
-                <span className="rounded-full border border-white/15 bg-white/[0.04] px-3 py-1 font-mono text-xs text-white/75">
+                <span className="shrink-0 whitespace-nowrap rounded-full border border-white/15 bg-white/[0.04] px-3 py-1 font-mono text-xs text-white/75">
                   {elapsedSeconds}s / 2.0s
                 </span>
               </div>
 
               {/* Mini 12-Week Activity Matrix Preview */}
               <div className="relative z-10 mt-5">
-                <div className="mb-2 flex items-center justify-between font-mono text-[11px] uppercase tracking-wider text-white/40">
-                  <span>Recent Contribution Pulse</span>
-                  <span className="text-[#F16B0D]">{percentValue}% Charged</span>
+                <div className="mb-2 flex items-center justify-between text-xs text-white/45">
+                  <span>Last 12 weeks</span>
+                  <span className="tabular-nums text-[#F16B0D]">{percentValue}% charged</span>
                 </div>
                 <div
                   aria-hidden="true"
@@ -264,13 +264,13 @@ export default function GitHubActivityTrigger() {
                 disabled={isPulling}
                 onProgress={setProgress}
                 onComplete={() =>
-                  triggerPagePull('/activity', 'forward', 'LIVE GITHUB ACTIVITY')
+                  triggerPagePull('/activity', 'forward', 'My GitHub Activity')
                 }
-                ariaLabel="Hold for 2 seconds to open GitHub Live Activity page"
-                hintIdle="Press and hold for 2.0 seconds to charge and pull the live activity page"
-                hintActive="Charging portal... keep holding until 2.0s"
-                hintReleased="Released early. Hold full 2.0 seconds to pull the page"
-                hintDone="Charged 100% // Pulling GitHub Live Activity..."
+                ariaLabel="Hold for 2 seconds to open My GitHub Activity page"
+                hintIdle="Press and hold for 2.0 seconds to open My GitHub Activity"
+                hintActive="Charging... keep holding until 2.0s"
+                hintReleased="Released early — hold the full 2.0 seconds to open"
+                hintDone="Opening My GitHub Activity..."
               />
             </div>
           </div>

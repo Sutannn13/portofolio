@@ -56,6 +56,12 @@ type LenisScrollLike = {
 
 const smoothOutQuart = (t: number) => 1 - Math.pow(1 - t, 4);
 
+const DOME_MASK_URL =
+  'url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 1440 244\' preserveAspectRatio=\'none\'%3E%3Cpath d=\'M0 240 Q720 -220 1440 240 L1440 244 L0 244 Z\' fill=\'%23000\'/%3E%3C/svg%3E")';
+
+const EXIT_MELT_MASK =
+  'linear-gradient(180deg, rgba(0,0,0,1) 0%, rgba(0,0,0,0.97) 8%, rgba(0,0,0,0.88) 18%, rgba(0,0,0,0.72) 30%, rgba(0,0,0,0.52) 44%, rgba(0,0,0,0.34) 58%, rgba(0,0,0,0.18) 72%, rgba(0,0,0,0.07) 85%, rgba(0,0,0,0.02) 94%, rgba(0,0,0,0) 100%)';
+
 export default function AwardWinningWork() {
   const sectionRef = useRef<HTMLElement | null>(null);
   const dotsRef = useRef<(HTMLSpanElement | null)[]>([]);
@@ -292,24 +298,20 @@ export default function AwardWinningWork() {
     // Reserve symmetric end dwell buffer so Project 4 settles firmly before unsticking (and re-engages cleanly scrolling UP)
     tl.to({}, { duration: PORTFOLIO_DWELL_END }, PORTFOLIO_DWELL_START + cardCount);
 
-    // GPU-only curved ember dome rise (zero main-thread clip-path repaint)
+    // GPU-only curved ember dome rise (scaleY only so 0%->100% gradient stays bit-identical with zero seam)
     let domeTween: gsap.core.Tween | null = null;
     if (domeRef.current) {
       if (reducedMotion) {
-        gsap.set(domeRef.current, { scaleX: 1, scaleY: 0.45, yPercent: 0, force3D: true });
+        gsap.set(domeRef.current, { scaleY: 0.6, force3D: true });
       } else {
         domeTween = gsap.fromTo(
           domeRef.current,
           {
-            scaleX: 1.32,
-            scaleY: 0.18,
-            yPercent: 18,
+            scaleY: 0.22,
             force3D: true,
           },
           {
-            scaleX: 0.94,
             scaleY: 1,
-            yPercent: 0,
             ease: 'sine.out',
             force3D: true,
             scrollTrigger: {
@@ -356,27 +358,28 @@ export default function AwardWinningWork() {
     [reducedMotion]
   );
 
-  const formattedIndex = String(activeIndex + 1).padStart(2, '0');
-  const formattedTotal = String(PROJECTS.length).padStart(2, '0');
-
   return (
     <section
       ref={sectionRef}
       className="relative z-[3] w-full h-[380vh] text-white"
       id="portfolio"
     >
-      {/* GPU-composited curved ember dome rising smoothly over Hero */}
+      {/* Seamless full-width curved ember dome — exact 0%->100% gradient match, zero clipping, GPU scaleY */}
       <div
+        ref={domeRef}
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 -top-[24vh] h-[26vh] z-2 overflow-hidden"
-      >
-        <div
-          ref={domeRef}
-          className="absolute bottom-0 left-1/2 -translate-x-1/2 w-[135%] h-[36vh] rounded-t-[100%] bg-linear-to-r from-[#F16B0D] to-[#E61416] origin-bottom will-change-transform"
-        />
-      </div>
+        className="pointer-events-none absolute inset-x-0 bottom-[calc(100%-2px)] h-[clamp(100px,22vw,230px)] z-3 bg-linear-to-r from-[#F16B0D] to-[#E61416] origin-bottom will-change-transform"
+        style={{
+          WebkitMaskImage: DOME_MASK_URL,
+          maskImage: DOME_MASK_URL,
+          WebkitMaskSize: '100% 100%',
+          maskSize: '100% 100%',
+          WebkitMaskRepeat: 'no-repeat',
+          maskRepeat: 'no-repeat',
+        }}
+      />
 
-      <div className="w-full h-screen h-[100dvh] sticky top-0 z-3 flex flex-col items-center justify-center px-4 sm:px-6 md:px-[4vw] py-3 sm:py-6 md:py-0 gap-3 sm:gap-5 lg:gap-[3.4vw] overflow-hidden bg-linear-to-r from-[#F16B0D] to-[#E61416]">
+      <div className="w-full h-screen h-[100dvh] sticky top-0 z-3 flex flex-col items-center justify-center px-4 sm:px-6 md:px-[4vw] py-3 sm:py-6 md:py-0 gap-3 sm:gap-5 lg:gap-[4vw] overflow-hidden bg-linear-to-r from-[#F16B0D] to-[#E61416]">
         <Copy stagger={0.015}>
           <h2 className="text-2xl sm:text-3xl md:text-5xl lg:text-[5.5vw] text-center font-normal tracking-tight">
             Selected Works
@@ -385,175 +388,115 @@ export default function AwardWinningWork() {
 
         <div className="w-full flex items-center justify-between gap-4 sm:gap-6 lg:gap-[4vw] max-[1025px]:flex-col max-[1025px]:items-center">
           {/* Project List / Indicators */}
-          <div className="w-full max-w-xl lg:w-[34%] shrink-0">
-            <div ref={listContainerRef} className="relative w-full">
-              {/* Background Track Line */}
-              <div
-                className="absolute bg-white/25 w-px -translate-x-1/2 z-0"
-                style={{
-                  left: lineStyle.left,
-                  top: lineStyle.top,
-                  height: lineStyle.height,
-                }}
-              />
-              {/* Active Progress Line */}
-              <div
-                ref={progressBarRef}
-                className="absolute bg-white origin-top w-px -translate-x-1/2 z-0 will-change-transform"
-                style={{
-                  left: lineStyle.left,
-                  top: lineStyle.top,
-                  height: lineStyle.height,
-                }}
-              />
+          <div
+            ref={listContainerRef}
+            className="w-full max-w-xl lg:w-[34%] relative shrink-0"
+          >
+            {/* Background Track Line */}
+            <div
+              className="absolute bg-white/25 w-px -translate-x-1/2 z-0"
+              style={{
+                left: lineStyle.left,
+                top: lineStyle.top,
+                height: lineStyle.height,
+              }}
+            />
+            {/* Active Progress Line */}
+            <div
+              ref={progressBarRef}
+              className="absolute bg-white origin-top w-px -translate-x-1/2 z-0 will-change-transform"
+              style={{
+                left: lineStyle.left,
+                top: lineStyle.top,
+                height: lineStyle.height,
+              }}
+            />
 
-              <div className="flex flex-col gap-2 sm:gap-3 lg:gap-[1.35vw]">
-                {PROJECTS.map((r, i) => {
-                  const isActive = activeIndex === i;
-                  return (
-                    <div
-                      key={r.name}
-                      onClick={() => scrollToProject(i)}
-                      className="relative flex items-start gap-3 sm:gap-4 lg:gap-[1.2vw] cursor-pointer group py-1 sm:py-1.5 lg:h-[6.6vw] lg:py-0 select-none focus-visible:outline-2 focus-visible:outline-white focus-visible:outline-offset-4 rounded-xl"
-                      role="button"
-                      tabIndex={0}
-                      aria-current={isActive ? 'true' : undefined}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          scrollToProject(i);
-                        }
-                      }}
-                      aria-label={`Scroll to ${r.name}`}
-                    >
-                      <div className="relative flex items-center justify-center pt-1 sm:pt-1.5 lg:pt-[2vw] shrink-0 z-10">
-                        <span
-                          ref={(t) => {
-                            dotsRef.current[i] = t;
-                          }}
-                          className="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full border border-white/50 bg-[#F06A0E] shrink-0 transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] group-hover:scale-125"
-                        />
-                      </div>
-                      <div className="flex flex-col lg:justify-center">
-                        <div className="flex items-center gap-2">
-                          <h3
-                            className={`text-sm sm:text-base lg:text-[1.5vw] font-normal leading-snug transition-colors duration-300 ${
-                              isActive
-                                ? 'text-white font-medium'
-                                : 'text-white/75 group-hover:text-white'
-                            }`}
-                          >
-                            {r.name}
-                          </h3>
-                          <a
-                            href={r.link}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            tabIndex={isActive ? 0 : -1}
-                            aria-hidden={!isActive}
-                            onClick={(e) => e.stopPropagation()}
-                            className={`relative inline-flex items-center gap-1 text-[11px] after:absolute after:-inset-3 after:content-[''] sm:text-xs text-white/95 bg-white/15 hover:bg-white/25 px-2.5 py-0.5 rounded-full border border-white/25 transition-all duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
-                              isActive
-                                ? 'opacity-100 translate-x-0 pointer-events-auto'
-                                : 'opacity-0 -translate-x-1.5 pointer-events-none'
-                            }`}
-                            title={`Visit ${r.name} live site`}
-                          >
-                            <span>Live</span>
-                            <svg
-                              className="w-3 h-3 text-white"
-                              fill="none"
-                              stroke="currentColor"
-                              viewBox="0 0 24 24"
-                              aria-hidden="true"
-                            >
-                              <path
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                strokeWidth={2}
-                                d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"
-                              />
-                            </svg>
-                          </a>
-                        </div>
-                        <p
-                          className={`text-xs sm:text-sm lg:text-[1vw] transition-colors duration-300 ${
-                            isActive ? 'text-white/90' : 'text-white/55'
+            <div className="flex flex-col gap-2 sm:gap-3 lg:gap-[1.5vw]">
+              {PROJECTS.map((r, i) => {
+                const isActive = activeIndex === i;
+                return (
+                  <div
+                    key={r.name}
+                    onClick={() => scrollToProject(i)}
+                    className="relative flex items-start gap-3 sm:gap-4 lg:gap-[1.2vw] cursor-pointer group py-1 sm:py-1.5 lg:h-[7vw] lg:py-0 select-none focus-visible:outline-2 focus-visible:outline-white focus-visible:outline-offset-4 rounded-xl"
+                    role="button"
+                    tabIndex={0}
+                    aria-current={isActive ? 'true' : undefined}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        scrollToProject(i);
+                      }
+                    }}
+                    aria-label={`Scroll to ${r.name}`}
+                  >
+                    <div className="relative flex items-center justify-center pt-1 sm:pt-1.5 lg:pt-[2.2vw] shrink-0 z-10">
+                      <span
+                        ref={(t) => {
+                          dotsRef.current[i] = t;
+                        }}
+                        className="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full border border-white/50 bg-[#F06A0E] shrink-0 transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] group-hover:scale-125"
+                      />
+                    </div>
+                    <div className="flex flex-col lg:justify-center">
+                      <div className="flex items-center gap-2">
+                        <h3
+                          className={`text-sm sm:text-base lg:text-[1.5vw] font-normal leading-snug transition-colors duration-300 ${
+                            isActive
+                              ? 'text-white font-medium'
+                              : 'text-white/75 group-hover:text-white'
                           }`}
                         >
-                          {r.tags.join('  •  ')}
-                        </p>
+                          {r.name}
+                        </h3>
+                        <a
+                          href={r.link}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          tabIndex={isActive ? 0 : -1}
+                          aria-hidden={!isActive}
+                          onClick={(e) => e.stopPropagation()}
+                          className={`relative inline-flex items-center gap-1 text-[11px] after:absolute after:-inset-3 after:content-[''] sm:text-xs text-white/95 bg-white/15 hover:bg-white/25 px-2.5 py-0.5 rounded-full border border-white/25 transition-all duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
+                            isActive
+                              ? 'opacity-100 translate-x-0 pointer-events-auto'
+                              : 'opacity-0 -translate-x-1.5 pointer-events-none'
+                          }`}
+                          title={`Visit ${r.name} live site`}
+                        >
+                          <span>Live</span>
+                          <svg
+                            className="w-3 h-3 text-white"
+                            fill="none"
+                            stroke="currentColor"
+                            viewBox="0 0 24 24"
+                            aria-hidden="true"
+                          >
+                            <path
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              strokeWidth={2}
+                              d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"
+                            />
+                          </svg>
+                        </a>
                       </div>
+                      <p
+                        className={`text-xs sm:text-sm lg:text-[1vw] transition-colors duration-300 ${
+                          isActive ? 'text-white/90' : 'text-white/55'
+                        }`}
+                      >
+                        {r.tags.join('  •  ')}
+                      </p>
                     </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Quiet Index Readout & Direct Up/Down Slide Step Controls */}
-            <div className="mt-3 sm:mt-4 lg:mt-[1.4vw] flex items-center justify-between gap-4 border-t border-white/20 pt-3 sm:pt-3.5">
-              <div className="flex items-center gap-3">
-                <span className="font-mono text-xs tracking-[0.18em] text-white tabular-nums">
-                  {formattedIndex}
-                  <span className="mx-1.5 text-white/40">/</span>
-                  <span className="text-white/65">{formattedTotal}</span>
-                </span>
-                <span className="hidden sm:inline text-xs text-white/65">
-                  Scroll or step through projects
-                </span>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => scrollToProject(activeIndex - 1)}
-                  disabled={activeIndex === 0}
-                  aria-label="Previous project"
-                  className="flex size-10 sm:size-11 cursor-pointer items-center justify-center rounded-full border border-white/25 bg-white/10 text-white transition-all duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] hover:border-white hover:bg-white hover:text-[#070707] active:scale-[0.95] disabled:cursor-not-allowed disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-white focus-visible:outline-offset-2"
-                >
-                  <svg
-                    width="15"
-                    height="15"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M12 19V5" />
-                    <path d="m5 12 7-7 7 7" />
-                  </svg>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => scrollToProject(activeIndex + 1)}
-                  disabled={activeIndex === PROJECTS.length - 1}
-                  aria-label="Next project"
-                  className="flex size-10 sm:size-11 cursor-pointer items-center justify-center rounded-full border border-white/25 bg-white/10 text-white transition-all duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] hover:border-white hover:bg-white hover:text-[#070707] active:scale-[0.95] disabled:cursor-not-allowed disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-white focus-visible:outline-offset-2"
-                >
-                  <svg
-                    width="15"
-                    height="15"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M12 5v14" />
-                    <path d="m19 12-7 7-7-7" />
-                  </svg>
-                </button>
-              </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
 
           {/* Project Preview Mockups */}
-          <div className="w-full h-[50vw] min-h-[215px] max-h-[340px] sm:h-[44vw] lg:h-[38vw] lg:max-h-none lg:w-[63%] relative overflow-hidden">
+          <div className="w-full h-[52vw] min-h-[220px] max-h-[350px] sm:h-[46vw] lg:h-[38vw] lg:max-h-none lg:w-[63%] relative overflow-hidden">
             {PROJECTS.map((e, r) => (
               <div
                 key={e.name}
@@ -587,13 +530,13 @@ export default function AwardWinningWork() {
         </div>
       </div>
 
-      {/* Zero-blur GPU-friendly ember horizon fade into obsidian WhyWorkWithMe section */}
+      {/* Static seamless color blend melting Selected Works into obsidian WhyWorkWithMe */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 -bottom-[14vh] h-[16vh] z-2"
+        className="pointer-events-none absolute inset-x-0 top-[calc(100%-2px)] h-[clamp(170px,26vh,280px)] z-3 bg-linear-to-r from-[#F16B0D] to-[#E61416]"
         style={{
-          background:
-            'linear-gradient(180deg, #E84610 0%, rgba(241,107,13,0.44) 36%, rgba(230,20,22,0.14) 68%, rgba(7,7,7,0) 100%)',
+          WebkitMaskImage: EXIT_MELT_MASK,
+          maskImage: EXIT_MELT_MASK,
         }}
       />
     </section>

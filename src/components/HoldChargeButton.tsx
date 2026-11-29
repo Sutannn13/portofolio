@@ -295,8 +295,8 @@ export default function HoldChargeButton({
           disabled:cursor-not-allowed disabled:opacity-60
           ${
             isCompact
-              ? 'h-11 w-fit gap-2.5 px-5 max-md:h-11'
-              : 'h-[4vw] w-full gap-4 px-6 max-[1025px]:h-14 max-md:h-14 max-md:px-5'
+              ? 'h-11 w-fit shrink-0 gap-2 px-3.5 sm:gap-2.5 sm:px-5'
+              : 'h-[4vw] w-full gap-4 px-6 max-[1025px]:h-14 max-md:h-14 max-md:gap-2.5 max-md:px-4'
           }
           ${activelyHolding ? 'scale-[1.02]' : 'hover:border-white/55'}
         `}
@@ -357,8 +357,8 @@ export default function HoldChargeButton({
             relative z-20 block overflow-hidden font-medium tracking-tight whitespace-nowrap
             ${
               isCompact
-                ? 'text-sm'
-                : 'text-[1.15vw] max-[1025px]:text-base max-md:text-sm'
+                ? 'text-xs sm:text-sm'
+                : 'text-[1.15vw] max-[1025px]:text-base max-md:text-[13px]'
             }
           `}
         >

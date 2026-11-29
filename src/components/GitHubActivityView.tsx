@@ -1,22 +1,28 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Image from 'next/image';
+import Link from 'next/link';
 import gsap from 'gsap';
+import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import Copy from './Copy';
 import StringLine from './StringLine';
-import Footer from './Footer';
 import HoldChargeButton from './HoldChargeButton';
 import { usePagePullTransition } from './PagePullTransition';
 import {
   fetchGitHubDashboardData,
   formatRelativeTime,
+  LANGUAGE_COLORS,
   VERIFIED_GITHUB_FALLBACK,
   type ContributionDay,
   type GitHubDashboardData,
   type GitHubRepository,
 } from '@/content/github-activity';
 import SegmentedControl, { type TabOption } from './SegmentedControl';
+
+if (typeof window !== 'undefined') {
+  gsap.registerPlugin(ScrollTrigger);
+}
 
 export type RepoTab = 'all' | 'code' | 'commits';
 
@@ -26,16 +32,250 @@ const REPO_TABS: readonly TabOption<RepoTab>[] = [
   { id: 'commits', label: 'Commits' },
 ];
 
-function hashCode(str: string): number {
-  let hash = 0;
-  for (let i = 0; i < str.length; i++) {
-    hash = (hash << 5) - hash + str.charCodeAt(i);
-    hash |= 0;
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const DEFAULT_VISIBLE_EVENTS = 8;
+const DEFAULT_VISIBLE_REPOS = 8;
+
+type TransitionWindow = Window & { __pptInFlight?: boolean };
+
+function formatCompanyLabel(company: string | null): string | null {
+  if (!company) return null;
+  const trimmed = company.trim();
+  if (!trimmed) return null;
+  const normalized = trimmed.replace(/^@/, '').toLowerCase();
+  if (normalized === 'universitasbinasaranainformatika') {
+    return 'Universitas Bina Sarana Informatika';
   }
-  return hash;
+  return trimmed.replace(/^@/, '');
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function getLanguageColor(language: string | null): string {
+  if (!language) return '#71717A';
+  return LANGUAGE_COLORS[language] ?? '#F16B0D';
+}
+
+const HEATMAP_CELL = 11;
+const HEATMAP_GAP = 3;
+const HEATMAP_STEP = HEATMAP_CELL + HEATMAP_GAP;
+const HEATMAP_R = 2.5;
+const HEATMAP_LABEL_H = 18;
+const HEATMAP_LEVEL_FILLS = [
+  'rgba(255, 255, 255, 0.05)',
+  'rgba(241, 107, 13, 0.30)',
+  'rgba(241, 107, 13, 0.55)',
+  'rgba(241, 107, 13, 0.80)',
+  '#F16B0D',
+] as const;
+
+const ContributionHeatmap = memo(function ContributionHeatmap({
+  contributions,
+  totalContributions,
+}: {
+  contributions: readonly ContributionDay[];
+  totalContributions: number;
+}) {
+  const { width, height, monthMarkers, paths } = useMemo(() => {
+    const weeks: ContributionDay[][] = [];
+    for (let i = 0; i < contributions.length; i += 7) {
+      weeks.push(contributions.slice(i, i + 7));
+    }
+
+    const rawMarkers: Array<{ label: string; colIndex: number }> = [];
+    let lastMonth = -1;
+    weeks.forEach((week, idx) => {
+      const firstDay = week[0];
+      if (!firstDay) return;
+      const m = Number(firstDay.date.slice(5, 7)) - 1;
+      if (m !== lastMonth) {
+        rawMarkers.push({ label: MONTHS[m] || '', colIndex: idx });
+        lastMonth = m;
+      }
+    });
+
+    // Drop the leading partial-month label when the next month arrives within 3 columns (prevents "NovDec" collisions)
+    const filteredMarkers = [...rawMarkers];
+    if (
+      filteredMarkers.length >= 2 &&
+      filteredMarkers[1].colIndex - filteredMarkers[0].colIndex < 3
+    ) {
+      filteredMarkers.shift();
+    }
+
+    const markers: Array<{ label: string; colIndex: number }> = [];
+    let lastKeptCol = -10;
+    for (const marker of filteredMarkers) {
+      if (marker.colIndex - lastKeptCol >= 3) {
+        markers.push(marker);
+        lastKeptCol = marker.colIndex;
+      }
+    }
+
+    const levelPaths = ['', '', '', '', ''];
+    const inner = HEATMAP_CELL - 2 * HEATMAP_R;
+
+    weeks.forEach((week, wIdx) => {
+      const x = wIdx * HEATMAP_STEP;
+      week.forEach((day, dIdx) => {
+        const y = HEATMAP_LABEL_H + dIdx * HEATMAP_STEP;
+        const lvl = Math.min(4, Math.max(0, day.level));
+        levelPaths[lvl] +=
+          `M${x + HEATMAP_R},${y}h${inner}a${HEATMAP_R},${HEATMAP_R} 0 0 1 ${HEATMAP_R},${HEATMAP_R}v${inner}a${HEATMAP_R},${HEATMAP_R} 0 0 1 ${-HEATMAP_R},${HEATMAP_R}h${-inner}a${HEATMAP_R},${HEATMAP_R} 0 0 1 ${-HEATMAP_R},${-HEATMAP_R}v${-inner}a${HEATMAP_R},${HEATMAP_R} 0 0 1 ${HEATMAP_R},${-HEATMAP_R}z`;
+      });
+    });
+
+    const svgWidth = Math.max(1, weeks.length) * HEATMAP_STEP - HEATMAP_GAP;
+    const svgHeight = HEATMAP_LABEL_H + 7 * HEATMAP_STEP - HEATMAP_GAP;
+
+    return {
+      width: svgWidth,
+      height: svgHeight,
+      monthMarkers: markers,
+      paths: levelPaths,
+    };
+  }, [contributions]);
+
+  return (
+    <svg
+      viewBox={`0 0 ${width} ${height}`}
+      role="img"
+      aria-label={`Contribution graph showing ${totalContributions} contributions over the past 52 weeks`}
+      className="block h-auto w-full min-w-[600px] sm:min-w-0"
+    >
+      <g>
+        {monthMarkers.map((m) => (
+          <text
+            key={`${m.label}-${m.colIndex}`}
+            x={m.colIndex * HEATMAP_STEP}
+            y={11}
+            fill="rgba(255,255,255,0.42)"
+            fontSize="10"
+          >
+            {m.label}
+          </text>
+        ))}
+      </g>
+      {paths.map((d, idx) =>
+        d ? <path key={idx} d={d} fill={HEATMAP_LEVEL_FILLS[idx]} /> : null
+      )}
+    </svg>
+  );
+});
+
+function GitHubIcon({ className = 'h-4 w-4' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={className}>
+      <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12Z" />
+    </svg>
+  );
+}
+
+function CommitIcon() {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.65"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="8" cy="8" r="2.75" />
+      <line x1="8" y1="1.5" x2="8" y2="5.25" />
+      <line x1="8" y1="10.75" x2="8" y2="14.5" />
+    </svg>
+  );
+}
+
+function ForkIcon({ className = 'h-3.5 w-3.5' }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={className}
+    >
+      <circle cx="4.5" cy="3.5" r="1.75" />
+      <circle cx="11.5" cy="3.5" r="1.75" />
+      <circle cx="8" cy="12.5" r="1.75" />
+      <path d="M4.5 5.25v1.25c0 1.4 3.5 1.6 3.5 4.25" />
+      <path d="M11.5 5.25v1.25c0 1.4-3.5 1.6-3.5 4.25" />
+    </svg>
+  );
+}
+
+function StarIcon({ className = 'h-3.5 w-3.5' }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="currentColor"
+      aria-hidden="true"
+      className={className}
+    >
+      <path d="M8 1.5l1.94 3.93 4.34.63-3.14 3.06.74 4.32L8 11.4l-3.88 2.04.74-4.32L1.72 6.06l4.34-.63L8 1.5Z" />
+    </svg>
+  );
+}
+
+function ArrowUpRightIcon({ className = 'h-4 w-4' }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={className}
+    >
+      <path d="M4.5 11.5L11.5 4.5" />
+      <path d="M5.5 4.5h6v6" />
+    </svg>
+  );
+}
+
+function SearchIcon({ className = 'h-3.5 w-3.5' }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={className}
+    >
+      <circle cx="7.25" cy="7.25" r="4.75" />
+      <path d="M10.75 10.75L14 14" />
+    </svg>
+  );
+}
+
+function RefreshIcon({ spinning = false }: { spinning?: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={`h-3.5 w-3.5 ${spinning ? 'animate-spin' : ''}`}
+    >
+      <path d="M13.5 8a5.5 5.5 0 1 1-1.38-3.65" />
+      <path d="M13.5 2.75v2.75h-2.75" />
+    </svg>
+  );
+}
 
 export default function GitHubActivityView() {
   const { triggerPagePull, isPulling } = usePagePullTransition();
@@ -43,14 +283,18 @@ export default function GitHubActivityView() {
   const [data, setData] = useState<GitHubDashboardData>(VERIFIED_GITHUB_FALLBACK);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(true);
   const [refreshError, setRefreshError] = useState<string | null>(null);
-  const [selectedDay, setSelectedDay] = useState<ContributionDay | null>(null);
   const [activeTab, setActiveTab] = useState<RepoTab>('all');
   const [langFilter, setLangFilter] = useState<string>('All');
   const [repoQuery, setRepoQuery] = useState<string>('');
+  const [showAllEvents, setShowAllEvents] = useState<boolean>(false);
+  const [showAllRepos, setShowAllRepos] = useState<boolean>(false);
+  const [heroReady, setHeroReady] = useState<boolean>(() =>
+    typeof window === 'undefined' ? true : !(window as TransitionWindow).__pptInFlight
+  );
 
-  const heroRef = useRef<HTMLDivElement | null>(null);
+  const mainRef = useRef<HTMLElement | null>(null);
 
-  const loadLiveTelemetry = useCallback(async (forceRefresh = false) => {
+  const loadLiveActivity = useCallback(async (forceRefresh = false) => {
     setIsRefreshing(true);
     setRefreshError(null);
     try {
@@ -64,92 +308,110 @@ export default function GitHubActivityView() {
   }, []);
 
   useEffect(() => {
-    loadLiveTelemetry(false);
-  }, [loadLiveTelemetry]);
-
-  useEffect(() => {
-    if (!heroRef.current) return;
-    const reduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduced) return;
-
-    const items = heroRef.current.querySelectorAll('.gh-reveal-item');
-    gsap.fromTo(
-      items,
-      { y: 20, opacity: 0 },
-      {
-        y: 0,
-        opacity: 1,
-        duration: 0.6,
-        stagger: 0.06,
-        ease: 'power3.out',
-        delay: 0.05,
-      }
-    );
+    let cancelled = false;
+    fetchGitHubDashboardData(false)
+      .then((liveData) => {
+        if (!cancelled) {
+          setData(liveData);
+          setRefreshError(null);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setRefreshError('Showing verified repository snapshot.');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setIsRefreshing(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  const contributionWeeks = useMemo(() => {
-    const weeks: ContributionDay[][] = [];
-    const days = data.contributions;
-    for (let i = 0; i < days.length; i += 7) {
-      weeks.push(days.slice(i, i + 7));
-    }
-    return weeks;
-  }, [data.contributions]);
+  // Synchronize hero reveal with the 4-second 3D transition handoff when arriving from /
+  useEffect(() => {
+    if (heroReady) return;
+    const reveal = () => setHeroReady(true);
+    window.addEventListener('ppt:arrive', reveal, { once: true });
+    const safetyTimer = window.setTimeout(reveal, 5200);
+    return () => {
+      window.removeEventListener('ppt:arrive', reveal);
+      window.clearTimeout(safetyTimer);
+    };
+  }, [heroReady]);
 
-  const monthMarkers = useMemo(() => {
-    const markers: Array<{ label: string; colIndex: number }> = [];
-    let lastMonth = -1;
-    contributionWeeks.forEach((week, idx) => {
-      const firstDay = week[0];
-      if (!firstDay) return;
-      const m = Number(firstDay.date.slice(5, 7)) - 1;
-      if (m !== lastMonth) {
-        markers.push({ label: MONTHS[m] || '', colIndex: idx });
-        lastMonth = m;
+  // GSAP Hero Stagger + Below-the-Fold ScrollTrigger Choreography
+  useEffect(() => {
+    if (!heroReady || !mainRef.current) return;
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) return;
+
+    const ctx = gsap.context(() => {
+      const heroItems = mainRef.current?.querySelectorAll('.gh-hero-stagger');
+      if (heroItems && heroItems.length > 0) {
+        gsap.fromTo(
+          heroItems,
+          { y: 20, opacity: 0 },
+          {
+            y: 0,
+            opacity: 1,
+            duration: 0.68,
+            stagger: 0.07,
+            ease: 'power3.out',
+            clearProps: 'transform,opacity',
+          }
+        );
       }
-    });
-    return markers;
-  }, [contributionWeeks]);
 
-  const activeDayReadout = useMemo(() => {
-    if (selectedDay) {
-      const d = new Date(selectedDay.date);
-      const formatted = d.toLocaleDateString('en-US', {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-        timeZone: 'UTC',
+      const revealSections = mainRef.current?.querySelectorAll('.gh-scroll-reveal');
+      revealSections?.forEach((section) => {
+        gsap.fromTo(
+          section,
+          { y: 24, opacity: 0 },
+          {
+            y: 0,
+            opacity: 1,
+            duration: 0.68,
+            ease: 'power3.out',
+            clearProps: 'transform,opacity',
+            scrollTrigger: {
+              trigger: section,
+              start: 'top 88%',
+              once: true,
+            },
+          }
+        );
       });
-      return `${selectedDay.count} ${
-        selectedDay.count === 1 ? 'contribution' : 'contributions'
-      } on ${formatted}`;
+    }, mainRef);
+
+    return () => ctx.revert();
+  }, [heroReady]);
+
+  const contributionSummary = useMemo(() => {
+    let activeDays = 0;
+    let peakCount = 0;
+    for (const day of data.contributions) {
+      if (day.count > 0) {
+        activeDays += 1;
+        if (day.count > peakCount) peakCount = day.count;
+      }
     }
-    const nonZeroDays = data.contributions.filter((d) => d.count > 0);
-    const latestActive = nonZeroDays[nonZeroDays.length - 1];
-    if (latestActive) {
-      return `Latest: ${latestActive.count} ${
-        latestActive.count === 1 ? 'contribution' : 'contributions'
-      } on ${latestActive.date}`;
+    if (activeDays === 0) {
+      return `${data.totalContributionsLastYear} contributions`;
     }
-    return `${data.totalContributionsLastYear} total contributions in the past year`;
-  }, [data.contributions, data.totalContributionsLastYear, selectedDay]);
+    return `${activeDays} active days · Peak ${peakCount}/day`;
+  }, [data.contributions, data.totalContributionsLastYear]);
 
   const filteredEvents = useMemo(() => {
     return data.events.filter((ev) => {
-      // Exclude WatchEvent (starred repos) completely from latest activity
       if (ev.type === 'WatchEvent') return false;
-
       if (activeTab === 'commits') {
-        // Commits tab: only show commit & push events
         return ev.type === 'PushEvent' || ev.type === 'CommitEvent';
       }
       if (activeTab === 'code') {
-        // Code & Forks tab: show repository forks and creations
         return ev.type === 'ForkEvent' || ev.type === 'CreateEvent';
       }
-      // 'all' tab: all real development events
       return true;
     });
   }, [data.events, activeTab]);
@@ -165,7 +427,6 @@ export default function GitHubActivityView() {
   const filteredRepositories = useMemo(() => {
     const q = repoQuery.trim().toLowerCase();
 
-    // 1. Choose base repository pool by activeTab
     let baseList: GitHubRepository[] = [];
     if (activeTab === 'commits') {
       const activeCommitRepos = new Set([
@@ -187,11 +448,9 @@ export default function GitHubActivityView() {
           !r.isFork
       );
     } else {
-      // 'all' and 'code' tab: all repositories
       baseList = data.repositories;
     }
 
-    // 2. Filter by search query and language
     return baseList.filter((r) => {
       const matchesLang = langFilter === 'All' || r.language === langFilter;
       const matchesQuery =
@@ -204,69 +463,118 @@ export default function GitHubActivityView() {
     });
   }, [activeTab, data.repositories, langFilter, repoQuery]);
 
-  const currentlyBuilding = useMemo(() => {
-    return data.repositories.slice(0, 3);
-  }, [data.repositories]);
+  const recentlyActive = useMemo(() => data.repositories.slice(0, 3), [data.repositories]);
+  const visibleEvents = showAllEvents
+    ? filteredEvents
+    : filteredEvents.slice(0, DEFAULT_VISIBLE_EVENTS);
+  const visibleRepositories = showAllRepos
+    ? filteredRepositories
+    : filteredRepositories.slice(0, DEFAULT_VISIBLE_REPOS);
+
+  const formattedCompany = useMemo(
+    () => formatCompanyLabel(data.profile.company),
+    [data.profile.company]
+  );
+
+  const handleTabChange = (tabId: RepoTab) => {
+    setActiveTab(tabId);
+    setShowAllEvents(false);
+    setShowAllRepos(false);
+  };
 
   const handleBackToPortfolio = (e: React.MouseEvent) => {
     e.preventDefault();
-    triggerPagePull('/', 'back', 'PORTFOLIO SHOWCASE');
+    triggerPagePull('/', 'back', 'Portfolio');
   };
 
+  const statTiles = [
+    {
+      label: 'Contributions',
+      value: data.totalContributionsLastYear,
+      note: 'Past 12 months',
+      accent: true,
+    },
+    {
+      label: 'Repositories',
+      value: data.profile.publicRepos,
+      note: 'Public owned',
+      accent: false,
+    },
+    {
+      label: 'Total stars',
+      value: data.totalStars,
+      note: 'Community stars',
+      accent: false,
+    },
+    {
+      label: 'Followers',
+      value: data.profile.followers,
+      note: `${data.totalForks} forks across repos`,
+      accent: false,
+    },
+  ];
+
   return (
-    <div className="relative min-h-screen w-screen overflow-x-clip bg-[#070707] text-white">
+    <div className="relative min-h-screen w-full overflow-x-clip bg-[#070707] text-white">
+      {/* Subtle architectural ember horizon glow */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute left-1/2 top-[-12vw] h-[44vw] w-[76vw] -translate-x-1/2 rounded-full opacity-35 blur-[130px]"
+        className="pointer-events-none absolute left-1/2 top-[-14vw] h-[40vw] w-[72vw] -translate-x-1/2 rounded-full opacity-30 blur-[130px]"
         style={{
           background:
-            'radial-gradient(circle, rgba(241,107,13,0.42) 0%, rgba(230,20,22,0.14) 48%, rgba(7,7,7,0) 75%)',
+            'radial-gradient(circle, rgba(241,107,13,0.4) 0%, rgba(230,20,22,0.12) 48%, rgba(7,7,7,0) 76%)',
         }}
       />
 
-      <header className="sticky top-0 z-50 flex w-screen items-center justify-between border-b border-white/10 bg-[#070707]/80 px-[4vw] py-4 backdrop-blur-xl max-[1025px]:px-[5vw]">
-        <a
+      {/* Minimal Sticky Top Navigation */}
+      <header className="sticky top-0 z-50 flex w-full items-center justify-between gap-3 border-b border-white/[0.08] bg-[#070707]/85 px-[5vw] py-3.5 backdrop-blur-xl lg:px-[4vw] lg:py-4">
+        <Link
           href="/"
           onClick={handleBackToPortfolio}
-          className="group flex items-center gap-3 text-white no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D]"
+          className="group flex shrink-0 items-center text-white no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D]"
         >
           <Image
             src="/johann.svg"
             width={338}
             height={172}
             alt="Johann Logo"
-            className="w-[10vw] max-[1025px]:w-[22vw] max-md:w-[28vw]"
+            className="h-auto w-[92px] sm:w-[112px] lg:w-[132px]"
           />
-        </a>
+        </Link>
 
-        <div className="hidden items-center gap-3 rounded-full border border-white/10 bg-white/[0.03] px-4 py-1.5 md:flex">
+        <div className="hidden shrink-0 items-center gap-2.5 rounded-full border border-white/[0.08] bg-white/[0.025] px-3.5 py-1.5 text-xs md:flex">
           <span
             className={`h-2 w-2 rounded-full ${
               isRefreshing
                 ? 'animate-ping bg-[#F16B0D]'
                 : data.isLive
-                ? 'bg-emerald-400 shadow-[0_0_8px_#34d399]'
+                ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.75)]'
                 : 'bg-[#F16B0D]'
             }`}
           />
-          <span className="font-mono text-xs uppercase tracking-[0.18em] text-white/70">
+          <span className="text-white/75">
             {isRefreshing
-              ? 'Syncing GitHub API...'
+              ? 'Syncing with GitHub'
               : data.isLive
-              ? `Live API Synced // @${data.profile.login}`
-              : `Verified Snapshot // @${data.profile.login}`}
+              ? 'Live from GitHub'
+              : 'Verified snapshot'}
           </span>
+          <span aria-hidden="true" className="hidden text-white/25 lg:inline">
+            &middot;
+          </span>
+          <span className="hidden text-white/50 lg:inline">@{data.profile.login}</span>
           <button
             type="button"
-            onClick={() => loadLiveTelemetry(true)}
+            onClick={() => loadLiveActivity(true)}
             disabled={isRefreshing}
-            className="relative ml-2 cursor-pointer rounded-full bg-white/10 px-2.5 py-0.5 after:absolute after:-inset-y-3 after:inset-x-0 after:content-[''] font-mono text-[11px] text-white transition-colors hover:bg-[#F16B0D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D] disabled:opacity-50"
+            className="ml-1 inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-white/[0.08] px-2.5 py-1 text-[11px] font-medium text-white transition-colors hover:bg-[#F16B0D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D] disabled:opacity-50"
           >
-            Refresh
+            <RefreshIcon spinning={isRefreshing} />
+            <span>Refresh</span>
           </button>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex shrink-0 items-center">
           <HoldChargeButton
             size="compact"
             label="Back to Portfolio"
@@ -274,93 +582,89 @@ export default function GitHubActivityView() {
             disabled={isPulling}
             allowQuickClick
             ariaLabel="Return to portfolio"
-            onComplete={() => triggerPagePull('/', 'back', 'PORTFOLIO SHOWCASE')}
+            onComplete={() => triggerPagePull('/', 'back', 'Portfolio')}
           />
         </div>
       </header>
 
-      <main ref={heroRef} className="relative z-10 w-screen px-[4vw] pt-[5vw] max-[1025px]:px-[5vw] max-md:pt-10">
-        <section aria-labelledby="activity-page-heading" className="pb-[5vw] max-md:pb-12">
-          <div className="gh-reveal-item mb-4 inline-flex items-center gap-2.5 rounded-full bg-white/[0.05] px-4 py-1.5">
-            <span className="h-2 w-2 rounded-full bg-[#F16B0D]" />
-            <span className="font-mono text-xs uppercase tracking-[0.24em] text-white/75">
-              GitHub // Live Activity
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 items-end justify-between gap-8 lg:grid-cols-12">
+      <main
+        ref={mainRef}
+        className="relative z-10 w-full px-[5vw] pt-10 sm:pt-14 lg:px-[4vw] lg:pt-[4.5vw]"
+      >
+        {/* Hero + Gapless Architectural Profile & Metrics Bento */}
+        <section aria-labelledby="activity-page-heading" className="pb-12 lg:pb-[4.5vw]">
+          <div className="grid grid-cols-1 items-end gap-6 lg:grid-cols-12 lg:gap-10">
             <div className="lg:col-span-8">
-              <Copy stagger={0.015}>
+              <Copy start={heroReady} animateOnScroll={false} stagger={0.015}>
                 <h1
                   id="activity-page-heading"
-                  className="text-[5.6vw] leading-[1.16] pb-1 font-normal tracking-tight text-white max-[1025px]:text-[7vw] max-md:text-[9.5vw]"
+                  className="text-[clamp(2.25rem,6.2vw,5.8rem)] font-normal leading-[1.03] tracking-[-0.035em] text-white"
                 >
-                  Live Developer
-                  <br />
-                  Activity
+                  My GitHub <span className="text-[#F16B0D]">Activity</span>
                 </h1>
               </Copy>
             </div>
-            <div className="gh-reveal-item lg:col-span-4">
+
+            <div className="gh-hero-stagger flex flex-col items-start gap-5 lg:col-span-4 lg:items-end">
+              <p className="max-w-sm text-sm leading-relaxed text-white/60 sm:text-[15px] lg:text-right">
+                Live repositories, commit cadence, and 52-week contribution history from{' '}
+                <span className="text-white/90">@{data.profile.login}</span>.
+              </p>
+
               <div className="flex flex-wrap items-center gap-3">
                 <a
                   href={data.profile.htmlUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="
-                    inline-flex h-11 items-center gap-2.5 rounded-full
-                    bg-white px-5 text-sm font-medium text-[#0a0a0a] no-underline
+                    group inline-flex h-11 items-center gap-2.5 rounded-full
+                    bg-white px-5 text-sm font-medium text-[#070707] no-underline
                     transition-colors hover:bg-[#F16B0D] hover:text-white
                     focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D]
                   "
                 >
-                  <svg
-                    viewBox="0 0 24 24"
-                    width="16"
-                    height="16"
-                    fill="currentColor"
-                    aria-hidden="true"
-                  >
-                    <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12Z" />
-                  </svg>
-                  <span>Open @{data.profile.login} on GitHub</span>
+                  <GitHubIcon className="h-4 w-4" />
+                  <span>Open on GitHub</span>
+                  <ArrowUpRightIcon className="h-3.5 w-3.5 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
                 </a>
+
                 <button
                   type="button"
-                  onClick={() => loadLiveTelemetry(true)}
-                  className="inline-flex h-11 cursor-pointer items-center gap-2 rounded-full border border-white/15 bg-white/[0.04] px-4 font-mono text-xs text-white/75 transition-colors hover:border-white/40 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D] md:hidden"
+                  onClick={() => loadLiveActivity(true)}
+                  disabled={isRefreshing}
+                  className="inline-flex h-11 cursor-pointer items-center gap-2 rounded-full border border-white/15 bg-white/[0.03] px-4 text-xs font-medium text-white/80 transition-colors hover:border-white/35 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D] disabled:opacity-50 md:hidden"
                 >
-                  <span>{isRefreshing ? 'Syncing...' : 'Refresh Feed'}</span>
+                  <RefreshIcon spinning={isRefreshing} />
+                  <span>{isRefreshing ? 'Syncing' : 'Refresh'}</span>
                 </button>
               </div>
             </div>
           </div>
 
           {refreshError && (
-            <p role="status" className="mt-4 font-mono text-xs text-[#ff9852]">
-              Note: {refreshError}
+            <p role="status" className="mt-4 text-xs text-[#ff9852]">
+              {refreshError}
             </p>
           )}
 
-          <div className="mt-[4vw] relative h-px w-full max-md:mt-8">
-            <StringLine strokeColor="rgba(255, 255, 255, 0.35)" strokeWidth={1} />
-          </div>
-
-          <div className="gh-reveal-item mt-[3vw] grid grid-cols-1 gap-8 rounded-[28px] border border-white/8 bg-[#0d0d10] p-[2.6vw] lg:grid-cols-12 max-[1025px]:p-7 max-md:mt-6 max-md:p-5">
-            <div className="flex flex-col justify-between gap-6 lg:col-span-5 lg:border-r lg:border-white/10 lg:pr-8">
+          {/* Gapless 1px Hairline Bento: Profile + 2x2 Metrics */}
+          <div className="gh-hero-stagger mt-10 grid grid-cols-1 gap-px overflow-hidden rounded-[24px] border border-white/[0.08] bg-white/[0.08] lg:mt-12 lg:grid-cols-12">
+            {/* Profile Cell */}
+            <div className="flex flex-col justify-between gap-6 bg-[#0a0a0c] p-5 sm:p-7 lg:col-span-5 lg:p-8">
               <div className="flex items-start gap-4">
-                <img
+                <Image
                   src={data.profile.avatarUrl}
                   alt={data.profile.name}
-                  width={72}
-                  height={72}
-                  className="h-16 w-16 shrink-0 rounded-2xl object-cover ring-2 ring-[#F16B0D]/50"
+                  width={64}
+                  height={64}
+                  unoptimized
+                  className="h-14 w-14 shrink-0 rounded-2xl object-cover ring-1 ring-white/15 sm:h-16 sm:w-16"
                 />
-                <div>
-                  <h2 className="text-xl font-medium text-white sm:text-2xl">
+                <div className="min-w-0">
+                  <h2 className="truncate text-xl font-medium tracking-[-0.02em] text-white sm:text-2xl">
                     {data.profile.name}
                   </h2>
-                  <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-xs text-white/55">
+                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-white/55 sm:text-[13px]">
                     <a
                       href={data.profile.htmlUrl}
                       target="_blank"
@@ -369,157 +673,102 @@ export default function GitHubActivityView() {
                     >
                       @{data.profile.login}
                     </a>
-                    {data.profile.company && (
+                    {formattedCompany && (
                       <>
-                        <span>{'//'}</span>
-                        <span>{data.profile.company}</span>
+                        <span aria-hidden="true" className="text-white/25">
+                          &middot;
+                        </span>
+                        <span className="break-words text-white/60">{formattedCompany}</span>
                       </>
                     )}
                   </div>
                 </div>
               </div>
 
-              <p className="text-sm leading-relaxed text-white/70">{data.profile.bio}</p>
+              <p className="text-sm leading-relaxed text-white/65 sm:text-[15px]">
+                {data.profile.bio}
+              </p>
 
-              <div className="flex items-center justify-between border-t border-white/10 pt-4 font-mono text-xs text-white/50">
-                <span>Latest Pushed Repo</span>
-                {currentlyBuilding[0] ? (
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-t border-white/[0.08] pt-4 text-xs sm:text-[13px]">
+                <span className="text-white/45">Latest push</span>
+                {recentlyActive[0] ? (
                   <a
-                    href={currentlyBuilding[0].htmlUrl}
+                    href={recentlyActive[0].htmlUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-white hover:text-[#F16B0D]"
+                    className="min-w-0 max-w-full truncate font-medium text-white/90 transition-colors hover:text-[#F16B0D]"
                   >
-                    {currentlyBuilding[0].name} ({formatRelativeTime(currentlyBuilding[0].pushedAt)})
+                    {recentlyActive[0].name}{' '}
+                    <span className="font-normal text-white/45">
+                      &middot; {formatRelativeTime(recentlyActive[0].pushedAt)}
+                    </span>
                   </a>
                 ) : (
-                  <span>Active</span>
+                  <span className="text-white/60">Active</span>
                 )}
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-6 sm:grid-cols-4 lg:col-span-7 lg:items-center lg:pl-4">
-              <div>
-                <p className="font-mono text-xs uppercase tracking-[0.2em] text-white/40">
-                  Repositories
-                </p>
-                <p className="mt-2 text-[3.4vw] font-normal leading-none tracking-tight text-white max-[1025px]:text-4xl">
-                  {data.profile.publicRepos}
-                </p>
-                <p className="mt-2 font-mono text-[11px] text-white/40">Public owned</p>
-              </div>
-
-              <div>
-                <p className="font-mono text-xs uppercase tracking-[0.2em] text-white/40">
-                  Contributions
-                </p>
-                <p className="mt-2 text-[3.4vw] font-normal leading-none tracking-tight text-[#F16B0D] max-[1025px]:text-4xl">
-                  {data.totalContributionsLastYear}
-                </p>
-                <p className="mt-2 font-mono text-[11px] text-white/40">Past 12 months</p>
-              </div>
-
-              <div>
-                <p className="font-mono text-xs uppercase tracking-[0.2em] text-white/40">
-                  Total Stars
-                </p>
-                <p className="mt-2 text-[3.4vw] font-normal leading-none tracking-tight text-white max-[1025px]:text-4xl">
-                  {data.totalStars}
-                </p>
-                <p className="mt-2 font-mono text-[11px] text-white/40">Community stars</p>
-              </div>
-
-              <div>
-                <p className="font-mono text-xs uppercase tracking-[0.2em] text-white/40">
-                  Followers
-                </p>
-                <p className="mt-2 text-[3.4vw] font-normal leading-none tracking-tight text-white max-[1025px]:text-4xl">
-                  {data.profile.followers}
-                </p>
-                <p className="mt-2 font-mono text-[11px] text-white/40">
-                  {data.totalForks} forks across repos
-                </p>
-              </div>
+            {/* 2x2 Architectural Metrics Matrix */}
+            <div className="grid grid-cols-2 gap-px bg-white/[0.08] lg:col-span-7">
+              {statTiles.map((tile) => (
+                <div
+                  key={tile.label}
+                  className="flex flex-col justify-between gap-4 bg-[#0a0a0c] p-4 transition-colors duration-200 hover:bg-[#0f0f13] sm:p-7 lg:p-8"
+                >
+                  <span className="text-xs text-white/50 sm:text-sm">{tile.label}</span>
+                  <div>
+                    <p
+                      className={`text-[clamp(1.85rem,3.6vw,3.5rem)] font-normal leading-none tracking-[-0.03em] tabular-nums ${
+                        tile.accent ? 'text-[#F16B0D]' : 'text-white'
+                      }`}
+                    >
+                      {tile.value}
+                    </p>
+                    <p className="mt-2.5 text-xs text-white/40">{tile.note}</p>
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         </section>
 
-        <section aria-labelledby="contribution-matrix-heading" className="py-[4vw] max-md:py-10">
+        {/* 52-Week Contribution Graph */}
+        <section
+          aria-labelledby="contribution-graph-heading"
+          className="gh-scroll-reveal py-10 lg:py-[4vw]"
+        >
           <div className="mb-6 flex flex-col justify-between gap-4 md:flex-row md:items-end">
             <div>
-              <p className="font-mono text-xs uppercase tracking-[0.26em] text-white/40">
-                Annual Commit Density
-              </p>
               <h2
-                id="contribution-matrix-heading"
-                className="mt-1 text-[2.4vw] font-normal tracking-tight text-white max-[1025px]:text-3xl max-md:text-2xl"
+                id="contribution-graph-heading"
+                className="text-2xl font-normal tracking-[-0.025em] text-white sm:text-3xl lg:text-[2.25vw]"
               >
-                52-Week Contribution Matrix
+                Contribution Graph
               </h2>
+              <p className="mt-1.5 text-sm text-white/50">
+                {data.totalContributionsLastYear} contributions recorded over the past 52 weeks
+              </p>
             </div>
 
-            <div
-              aria-live="polite"
-              className="rounded-full bg-white/[0.04] px-4 py-2 font-mono text-xs text-[#ff9852]"
-            >
-              {activeDayReadout}
+            <div className="w-fit rounded-full border border-white/[0.08] bg-[#0a0a0c] px-4 py-2 text-xs text-white/80 tabular-nums sm:text-[13px]">
+              {contributionSummary}
             </div>
           </div>
 
-          <div className="rounded-[28px] border border-white/8 bg-[#0d0d10] p-[2.4vw] max-[1025px]:p-6 max-md:p-4">
-            <div className="overflow-x-auto pb-2" data-lenis-prevent-horizontal>
-              <div className="min-w-[740px]">
-                <div
-                  className="mb-2 grid font-mono text-[11px] text-white/40"
-                  style={{
-                    gridTemplateColumns: `repeat(${contributionWeeks.length}, minmax(0, 1fr))`,
-                  }}
-                >
-                  {contributionWeeks.map((_, colIdx) => {
-                    const marker = monthMarkers.find((m) => m.colIndex === colIdx);
-                    return <span key={colIdx}>{marker ? marker.label : ''}</span>;
-                  })}
-                </div>
-
-                <div
-                  className="grid gap-[4px]"
-                  style={{
-                    gridTemplateColumns: `repeat(${contributionWeeks.length}, minmax(0, 1fr))`,
-                  }}
-                >
-                  {contributionWeeks.map((week, wIdx) => (
-                    <div key={wIdx} className="flex flex-col gap-[4px]">
-                      {week.map((day) => {
-                        const cellColor =
-                          day.level === 0
-                            ? 'bg-white/[0.05] hover:bg-white/[0.15]'
-                            : day.level === 1
-                            ? 'bg-[#F16B0D]/30 hover:bg-[#F16B0D]/55'
-                            : day.level === 2
-                            ? 'bg-[#F16B0D]/55 hover:bg-[#F16B0D]/80'
-                            : day.level === 3
-                            ? 'bg-[#F16B0D]/80 hover:bg-[#F16B0D]'
-                            : 'bg-[#F16B0D] shadow-[0_0_8px_rgba(241,107,13,0.6)]';
-                        return (
-                          <button
-                            key={day.date}
-                            type="button"
-                            aria-label={`${day.count} contributions on ${day.date}`}
-                            onMouseEnter={() => setSelectedDay(day)}
-                            onFocus={() => setSelectedDay(day)}
-                            onClick={() => setSelectedDay(day)}
-                            className={`aspect-square w-full cursor-pointer rounded-[3px] transition-transform duration-150 hover:scale-125 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white ${cellColor}`}
-                          />
-                        );
-                      })}
-                    </div>
-                  ))}
-                </div>
-              </div>
+          <div className="rounded-[24px] border border-white/[0.08] bg-[#0a0a0c] p-4 sm:p-6 lg:p-8">
+            <div className="overflow-x-auto pb-1.5 sm:pb-0" data-lenis-prevent-horizontal>
+              <ContributionHeatmap
+                contributions={data.contributions}
+                totalContributions={data.totalContributionsLastYear}
+              />
             </div>
+            <p className="mt-2 text-[11px] text-white/35 sm:hidden">
+              Swipe horizontally to view full 52 weeks
+            </p>
 
-            <div className="mt-6 flex flex-col justify-between gap-6 border-t border-white/10 pt-6 lg:flex-row lg:items-center">
-              <div className="flex items-center gap-2 font-mono text-xs text-white/45">
+            <div className="mt-6 flex flex-col justify-between gap-6 border-t border-white/[0.08] pt-6 lg:flex-row lg:items-center">
+              <div className="flex items-center gap-2 text-xs text-white/45">
                 <span>Less</span>
                 <span className="h-3 w-3 rounded-[3px] bg-white/[0.05]" />
                 <span className="h-3 w-3 rounded-[3px] bg-[#F16B0D]/30" />
@@ -530,7 +779,7 @@ export default function GitHubActivityView() {
               </div>
 
               <div className="flex flex-1 flex-col gap-2.5 lg:max-w-xl">
-                <div className="flex h-2 w-full overflow-hidden rounded-full bg-white/5">
+                <div className="flex h-2 w-full overflow-hidden rounded-full bg-white/[0.06]">
                   {data.languages.map((lang) => (
                     <div
                       key={lang.language}
@@ -542,15 +791,15 @@ export default function GitHubActivityView() {
                     />
                   ))}
                 </div>
-                <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 font-mono text-xs text-white/65">
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs text-white/65">
                   {data.languages.map((lang) => (
                     <span key={lang.language} className="inline-flex items-center gap-1.5">
                       <span
                         className="h-2 w-2 rounded-full"
                         style={{ backgroundColor: lang.color }}
                       />
-                      <span className="text-white">{lang.language}</span>
-                      <span className="text-white/40">{lang.percentage}%</span>
+                      <span className="text-white/90">{lang.language}</span>
+                      <span className="tabular-nums text-white/40">{lang.percentage}%</span>
                     </span>
                   ))}
                 </div>
@@ -559,198 +808,240 @@ export default function GitHubActivityView() {
           </div>
         </section>
 
-        <section aria-labelledby="currently-building-heading" className="py-[4vw] max-md:py-10">
+        {/* Recently Active — Gapless 3-Column Bento Strip */}
+        <section
+          aria-labelledby="recently-active-heading"
+          className="gh-scroll-reveal py-10 lg:py-[4vw]"
+        >
           <div className="mb-6 flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
-            <div>
-              <p className="font-mono text-xs uppercase tracking-[0.26em] text-white/40">
-                Active Work
-              </p>
-              <h2
-                id="currently-building-heading"
-                className="mt-1 text-[2.4vw] font-normal tracking-tight text-white max-[1025px]:text-3xl max-md:text-2xl"
-              >
-                Currently Building
-              </h2>
-            </div>
-            <p className="font-mono text-xs text-white/45">
-              Top 3 most recently pushed repositories
-            </p>
+            <h2
+              id="recently-active-heading"
+              className="text-2xl font-normal tracking-[-0.025em] text-white sm:text-3xl lg:text-[2.25vw]"
+            >
+              Recently Active
+            </h2>
+            <p className="text-sm text-white/45">Most recently updated repositories</p>
           </div>
 
-          <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
-            {currentlyBuilding.map((repo, idx) => (
+          <div className="grid grid-cols-1 gap-px overflow-hidden rounded-[24px] border border-white/[0.08] bg-white/[0.08] md:grid-cols-2 lg:grid-cols-3">
+            {recentlyActive.map((repo, idx) => (
               <a
                 key={repo.id}
                 href={repo.htmlUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="
-                  group relative flex flex-col justify-between rounded-[26px]
-                  border border-white/8 bg-[#0d0d10] p-7 text-white no-underline
-                  transition-all duration-300 hover:-translate-y-0.5 hover:border-[#F16B0D]/40
-                  hover:bg-[#131318] hover:shadow-[0_16px_40px_rgba(0,0,0,0.35)]
-                  focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D]
-                "
+                className={`
+                  group flex min-w-0 flex-col justify-between bg-[#0a0a0c] p-5 text-white no-underline
+                  transition-colors duration-200 hover:bg-[#101014] sm:p-7
+                  focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#F16B0D]
+                  ${idx === 2 ? 'md:col-span-2 lg:col-span-1' : ''}
+                `}
               >
                 <div>
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="font-mono text-xs text-white/30">0{idx + 1}</span>
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F16B0D]/15 px-3 py-1 font-mono text-[10px] uppercase tracking-wider text-[#ff9852]">
-                      <span className="h-1.5 w-1.5 rounded-full bg-[#F16B0D]" />
-                      In Progress
+                  <div className="flex items-center justify-between gap-3 text-xs">
+                    <span className="inline-flex items-center gap-2 text-white/65">
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: getLanguageColor(repo.language) }}
+                      />
+                      <span>{repo.language || 'Repository'}</span>
+                    </span>
+                    <span className="tabular-nums text-white/40">
+                      {formatRelativeTime(repo.pushedAt)}
                     </span>
                   </div>
 
-                  <h3 className="mt-5 text-2xl font-normal tracking-tight text-white transition-colors group-hover:text-[#F16B0D]">
-                    {repo.name}
-                  </h3>
+                  <div className="mt-5 flex items-start justify-between gap-3">
+                    <h3 className="break-words text-lg font-medium tracking-[-0.02em] text-white transition-colors group-hover:text-[#F16B0D] sm:text-xl">
+                      {repo.name}
+                    </h3>
+                    <ArrowUpRightIcon className="mt-1 h-4 w-4 shrink-0 text-white/30 transition-all duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[#F16B0D]" />
+                  </div>
 
-                  {repo.description && (
-                    <p className="mt-2.5 line-clamp-2 text-sm leading-relaxed text-white/55">
-                      {repo.description}
-                    </p>
-                  )}
+                  <p className="mt-2.5 line-clamp-2 text-sm leading-relaxed text-white/55">
+                    {repo.description || 'Public repository maintained on GitHub.'}
+                  </p>
                 </div>
 
-                <div className="mt-8 flex items-center justify-between border-t border-white/10 pt-4 font-mono text-xs text-white/50">
-                  <span>{repo.language || 'Multi-stack'}</span>
-                  <span>Pushed {formatRelativeTime(repo.pushedAt)}</span>
+                <div className="mt-8 flex items-center justify-between border-t border-white/[0.06] pt-4 text-xs text-white/45">
+                  <div className="flex items-center gap-3.5 tabular-nums">
+                    {repo.stars > 0 && (
+                      <span className="inline-flex items-center gap-1 text-[#F16B0D]">
+                        <StarIcon className="h-3.5 w-3.5" />
+                        {repo.stars}
+                      </span>
+                    )}
+                    {repo.forks > 0 && (
+                      <span className="inline-flex items-center gap-1 text-white/60">
+                        <ForkIcon className="h-3.5 w-3.5" />
+                        {repo.forks}
+                      </span>
+                    )}
+                    {repo.stars === 0 && repo.forks === 0 && (
+                      <span>{repo.isFork ? 'Forked repository' : 'Source repository'}</span>
+                    )}
+                  </div>
+                  <span className="text-white/40 transition-colors group-hover:text-white/80">
+                    View repo
+                  </span>
                 </div>
               </a>
             ))}
           </div>
         </section>
 
-        <section className="py-[4vw] pb-[6vw] max-md:py-10">
-          <div className="grid grid-cols-1 gap-[4vw] lg:grid-cols-12 max-md:gap-12">
-            <div className="lg:col-span-5">
-              <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-                <div>
-                  <p className="font-mono text-xs uppercase tracking-[0.26em] text-white/40">
-                    Activity Log
-                  </p>
-                  <h2 className="mt-1 text-[2.2vw] font-normal tracking-tight text-white max-[1025px]:text-3xl max-md:text-2xl">
-                    Latest Activity
-                  </h2>
-                </div>
+        {/* Balanced Two-Column Activity & Repositories Workspace */}
+        <section
+          aria-labelledby="workspace-heading"
+          className="gh-scroll-reveal py-10 pb-[max(4rem,env(safe-area-inset-bottom))] sm:pb-20 lg:py-[4vw] lg:pb-[6vw]"
+        >
+          <div className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+            <div>
+              <h2
+                id="workspace-heading"
+                className="text-2xl font-normal tracking-[-0.025em] text-white sm:text-3xl lg:text-[2.25vw]"
+              >
+                Activity &amp; Repositories
+              </h2>
+              <p className="mt-1.5 text-sm text-white/50">
+                Browse recent commits, forks, and public codebases
+              </p>
+            </div>
 
-                <SegmentedControl
-                  tabs={REPO_TABS}
-                  activeTab={activeTab}
-                  onChange={(tabId) => setActiveTab(tabId)}
-                  ariaLabel="Filter GitHub activity and repositories"
-                />
+            <SegmentedControl
+              tabs={REPO_TABS}
+              activeTab={activeTab}
+              onChange={handleTabChange}
+              ariaLabel="Filter GitHub activity and repositories"
+              className="max-w-full"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-12 lg:gap-10">
+            {/* Left 5 Columns: Recent Activity Stream */}
+            <div className="lg:col-span-5">
+              <div className="mb-4 flex items-baseline justify-between">
+                <h3 className="text-base font-medium tracking-[-0.01em] text-white">
+                  Recent activity
+                </h3>
+                <span className="text-xs tabular-nums text-white/40">
+                  {filteredEvents.length} {filteredEvents.length === 1 ? 'event' : 'events'}
+                </span>
               </div>
 
-              <div className="rounded-[28px] bg-[#0d0d10] p-6 max-md:p-4">
+              <div className="rounded-[24px] border border-white/[0.08] bg-[#0a0a0c] p-4 sm:p-6">
                 <div key={activeTab} className="tab-content-enter">
                   {filteredEvents.length === 0 ? (
                     <div className="py-12 text-center">
                       <p className="text-sm text-white/60">
                         {activeTab === 'commits'
-                          ? 'No commit history records found in this view.'
+                          ? 'No commit records found in this view.'
                           : 'No recent events in this filter category.'}
                       </p>
                       <button
                         type="button"
-                        onClick={() => setActiveTab('all')}
-                        className="mt-3 cursor-pointer rounded-full bg-white/10 px-4 py-1.5 font-mono text-xs text-white hover:bg-[#F16B0D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D]"
+                        onClick={() => handleTabChange('all')}
+                        className="mt-3 cursor-pointer rounded-full bg-white/10 px-4 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#F16B0D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D]"
                       >
-                        Show All
+                        Show all activity
                       </button>
                     </div>
                   ) : (
-                    <ul className="divide-y divide-white/8">
-                      {filteredEvents.map((ev) => (
-                        <li key={ev.id} className="py-3.5 first:pt-1 last:pb-1">
-                          <a
-                            href={ev.repoUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="gh-row group flex min-h-11 items-start justify-between gap-4 no-underline focus-visible:outline-none"
-                          >
-                            <div className="flex items-start gap-3.5 min-w-0">
-                              <span
-                                aria-hidden="true"
-                                className="mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/[0.05] font-mono text-xs text-[#F16B0D] transition-colors group-hover:bg-[#F16B0D] group-hover:text-white"
-                              >
-                                {ev.type === 'ForkEvent' ? (
-                                  '⑂'
-                                ) : ev.type === 'PushEvent' || ev.type === 'CommitEvent' ? (
-                                  <svg
-                                    width="13"
-                                    height="13"
-                                    viewBox="0 0 16 16"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    strokeWidth="1.8"
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    aria-hidden="true"
-                                  >
-                                    <circle cx="8" cy="8" r="3" />
-                                    <line x1="8" y1="1" x2="8" y2="5" />
-                                    <line x1="8" y1="11" x2="8" y2="15" />
-                                  </svg>
-                                ) : (
-                                  '↗'
-                                )}
-                              </span>
-                              <div className="min-w-0">
-                                <p className="text-sm text-white/90 transition-colors group-hover:text-[#F16B0D] truncate">
-                                  <span className="text-white/55">{ev.action}</span>{' '}
-                                  <span className="font-medium text-white group-hover:text-[#F16B0D]">
-                                    {ev.repoName}
-                                  </span>
-                                </p>
-                                {ev.detail && (
-                                  <p className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-xs text-white/50">
-                                    {ev.sha && (
-                                      <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10.5px] text-[#F16B0D] shrink-0">
-                                        {ev.sha}
-                                      </span>
-                                    )}
-                                    <span className="line-clamp-1">{ev.detail}</span>
+                    <>
+                      <ul className="divide-y divide-white/[0.07]">
+                        {visibleEvents.map((ev) => (
+                          <li key={ev.id} className="py-3.5 first:pt-0.5 last:pb-0.5">
+                            <a
+                              href={ev.repoUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="gh-row group flex min-h-11 items-start justify-between gap-3.5 no-underline focus-visible:outline-none"
+                            >
+                              <div className="flex min-w-0 items-start gap-3">
+                                <span
+                                  aria-hidden="true"
+                                  className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/[0.05] text-[#F16B0D] transition-colors group-hover:bg-[#F16B0D] group-hover:text-white"
+                                >
+                                  {ev.type === 'ForkEvent' ? (
+                                    <ForkIcon className="h-3.5 w-3.5" />
+                                  ) : ev.type === 'PushEvent' || ev.type === 'CommitEvent' ? (
+                                    <CommitIcon />
+                                  ) : (
+                                    <ArrowUpRightIcon className="h-3.5 w-3.5" />
+                                  )}
+                                </span>
+                                <div className="min-w-0">
+                                  <p className="line-clamp-2 break-words text-sm text-white/90 transition-colors group-hover:text-[#F16B0D]">
+                                    <span className="text-white/55">{ev.action}</span>{' '}
+                                    <span className="font-medium text-white group-hover:text-[#F16B0D]">
+                                      {ev.repoName}
+                                    </span>
                                   </p>
-                                )}
+                                  {ev.detail && (
+                                    <p className="mt-1 flex items-center gap-1.5 text-xs text-white/50">
+                                      {ev.sha && (
+                                        <span className="shrink-0 rounded bg-white/[0.08] px-1.5 py-0.5 text-[11px] tabular-nums text-[#F16B0D]">
+                                          {ev.sha}
+                                        </span>
+                                      )}
+                                      <span className="truncate">{ev.detail}</span>
+                                    </p>
+                                  )}
+                                </div>
                               </div>
-                            </div>
 
-                            <span className="shrink-0 font-mono text-[11px] text-white/40">
-                              {formatRelativeTime(ev.createdAt)}
-                            </span>
-                          </a>
-                        </li>
-                      ))}
-                    </ul>
+                              <span className="shrink-0 pt-0.5 text-xs tabular-nums text-white/40">
+                                {formatRelativeTime(ev.createdAt)}
+                              </span>
+                            </a>
+                          </li>
+                        ))}
+                      </ul>
+
+                      {filteredEvents.length > DEFAULT_VISIBLE_EVENTS && (
+                        <div className="mt-4 border-t border-white/[0.07] pt-4">
+                          <button
+                            type="button"
+                            onClick={() => setShowAllEvents((prev) => !prev)}
+                            className="min-h-11 w-full cursor-pointer rounded-full border border-white/[0.1] bg-white/[0.03] py-2.5 text-xs font-medium text-white/75 transition-colors hover:border-white/25 hover:bg-white/[0.07] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D]"
+                          >
+                            {showAllEvents
+                              ? 'Show fewer events'
+                              : `Show all ${filteredEvents.length} events`}
+                          </button>
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
               </div>
             </div>
 
+            {/* Right 7 Columns: Searchable Repositories Directory */}
             <div className="lg:col-span-7">
-              <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-                <div>
-                  <p className="font-mono text-xs uppercase tracking-[0.26em] text-white/40">
-                    Repositories
-                  </p>
-                  <h2 className="mt-1 text-[2.2vw] font-normal tracking-tight text-white max-[1025px]:text-3xl max-md:text-2xl">
+              <div className="mb-4 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                <div className="flex items-baseline gap-2.5">
+                  <h3 className="text-base font-medium tracking-[-0.01em] text-white">
                     {activeTab === 'commits'
-                      ? 'Active Contributor Repositories'
+                      ? 'Active commit repositories'
                       : activeTab === 'code'
-                      ? 'Code & Fork Repositories'
-                      : 'Active Repositories'}
-                  </h2>
+                      ? 'Code & fork repositories'
+                      : 'Repositories'}
+                  </h3>
+                  <span className="text-xs tabular-nums text-white/40">
+                    {filteredRepositories.length}
+                  </span>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="relative">
+                  <SearchIcon className="pointer-events-none absolute left-3.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-white/40" />
                   <input
                     type="search"
                     value={repoQuery}
                     onChange={(e) => setRepoQuery(e.target.value)}
                     placeholder="Filter repositories..."
                     aria-label="Filter repositories by name or description"
-                    className="h-9 max-[1025px]:h-11 rounded-full border border-white/15 bg-white/[0.04] px-4 text-xs text-white placeholder-white/35 focus:border-[#F16B0D] focus:outline-none"
+                    className="h-11 w-full rounded-full border border-white/[0.12] bg-[#0a0a0c] pl-9 pr-4 text-base text-white placeholder-white/35 transition-colors focus:border-[#F16B0D] focus:outline-none sm:h-10 sm:w-56 sm:text-xs"
                   />
                 </div>
               </div>
@@ -761,10 +1052,10 @@ export default function GitHubActivityView() {
                     key={lang}
                     type="button"
                     onClick={() => setLangFilter(lang)}
-                    className={`cursor-pointer rounded-full px-3.5 py-1.5 max-[1025px]:py-3 font-mono text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D] ${
+                    className={`min-h-[38px] cursor-pointer rounded-full px-3.5 py-2 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D] sm:min-h-0 sm:py-1.5 ${
                       langFilter === lang
-                        ? 'bg-white text-[#0a0a0a]'
-                        : 'bg-white/[0.04] text-white/60 hover:bg-white/[0.1] hover:text-white'
+                        ? 'bg-white font-medium text-[#070707]'
+                        : 'bg-white/[0.04] text-white/60 hover:bg-white/[0.09] hover:text-white'
                     }`}
                   >
                     {lang}
@@ -773,13 +1064,13 @@ export default function GitHubActivityView() {
               </div>
 
               <div className="relative h-px w-full">
-                <StringLine strokeColor="rgba(255, 255, 255, 0.35)" strokeWidth={1} />
+                <StringLine strokeColor="rgba(255, 255, 255, 0.25)" strokeWidth={1} />
               </div>
 
               <div key={activeTab} className="tab-content-enter">
                 {filteredRepositories.length === 0 ? (
                   <div className="py-14 text-center">
-                    <p className="text-base text-white/65">
+                    <p className="text-sm text-white/65">
                       No repositories match &ldquo;{repoQuery}&rdquo; in {langFilter}.
                     </p>
                     <button
@@ -787,82 +1078,103 @@ export default function GitHubActivityView() {
                       onClick={() => {
                         setRepoQuery('');
                         setLangFilter('All');
-                        setActiveTab('all');
+                        handleTabChange('all');
                       }}
                       className="mt-4 cursor-pointer rounded-full bg-[#F16B0D] px-5 py-2 text-xs font-medium text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D] focus-visible:ring-offset-2 focus-visible:ring-offset-[#070707]"
                     >
-                      Reset Repository Filters
+                      Reset filters
                     </button>
                   </div>
                 ) : (
-                  <div>
-                    {filteredRepositories.slice(0, 10).map((repo) => (
-                      <a
-                        key={repo.id}
-                        href={repo.htmlUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="gh-row group flex flex-col justify-between gap-3 border-b border-white/8 py-5 text-white no-underline transition-colors focus-visible:outline-none sm:flex-row sm:items-center"
-                      >
-                        <div className="max-w-xl">
-                          <div className="flex items-center gap-3">
-                            <h3 className="text-xl font-normal tracking-tight text-white transition-colors group-hover:text-[#F16B0D] sm:text-2xl">
-                              {repo.name}
-                            </h3>
-                            {repo.stars > 0 && (
-                              <span className="rounded-full bg-white/[0.06] px-2.5 py-0.5 font-mono text-xs text-[#F16B0D]">
-                                ★ {repo.stars}
-                              </span>
-                            )}
-                            {repo.forks > 0 && (
-                              <span className="rounded-full bg-white/[0.06] px-2.5 py-0.5 font-mono text-xs text-white/60">
-                                ⑂ {repo.forks}
-                              </span>
-                            )}
-                            {repo.isFork && (
-                              <span className="rounded-full bg-white/[0.06] px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-white/50">
-                                Fork
-                              </span>
+                  <>
+                    <div>
+                      {visibleRepositories.map((repo) => (
+                        <a
+                          key={repo.id}
+                          href={repo.htmlUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="gh-row group flex flex-col justify-between gap-3 border-b border-white/[0.07] py-4 text-white no-underline transition-colors focus-visible:outline-none sm:flex-row sm:items-center sm:py-5"
+                        >
+                          <div className="min-w-0 max-w-xl">
+                            <div className="flex flex-wrap items-center gap-2.5">
+                              <h4 className="break-words text-lg font-medium tracking-[-0.015em] text-white transition-colors group-hover:text-[#F16B0D] sm:text-xl">
+                                {repo.name}
+                              </h4>
+                              {repo.stars > 0 && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-white/[0.05] px-2 py-0.5 text-xs tabular-nums text-[#F16B0D]">
+                                  <StarIcon className="h-3 w-3" />
+                                  {repo.stars}
+                                </span>
+                              )}
+                              {repo.forks > 0 && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-white/[0.05] px-2 py-0.5 text-xs tabular-nums text-white/60">
+                                  <ForkIcon className="h-3 w-3" />
+                                  {repo.forks}
+                                </span>
+                              )}
+                              {repo.isFork && (
+                                <span className="rounded-full bg-white/[0.05] px-2 py-0.5 text-[11px] text-white/50">
+                                  Fork
+                                </span>
+                              )}
+                            </div>
+                            {repo.description && (
+                              <p className="mt-1 line-clamp-1 text-sm text-white/55">
+                                {repo.description}
+                              </p>
                             )}
                           </div>
-                          {repo.description && (
-                            <p className="mt-1.5 line-clamp-1 text-sm text-white/55">
-                              {repo.description}
-                            </p>
-                          )}
-                        </div>
 
-                        <div className="flex shrink-0 items-center gap-4 font-mono text-xs text-white/50">
-                          {repo.language && (
-                            <span className="rounded-full bg-white/[0.04] px-3 py-1 text-white/80">
-                              {repo.language}
+                          <div className="flex shrink-0 flex-wrap items-center gap-4 text-xs text-white/50">
+                            {repo.language && (
+                              <span className="inline-flex items-center gap-1.5 text-white/75">
+                                <span
+                                  className="h-2 w-2 rounded-full"
+                                  style={{ backgroundColor: getLanguageColor(repo.language) }}
+                                />
+                                {repo.language}
+                              </span>
+                            )}
+                            <span className="tabular-nums">
+                              {formatRelativeTime(repo.pushedAt)}
                             </span>
-                          )}
-                          <span>{formatRelativeTime(repo.pushedAt)}</span>
-                          <span
-                            aria-hidden="true"
-                            className="inline-block text-white/35 transition-transform duration-300 group-hover:translate-x-1 group-hover:text-[#F16B0D]"
-                          >
-                            &rarr;
-                          </span>
-                        </div>
-                      </a>
-                    ))}
-                  </div>
+                            <ArrowUpRightIcon className="h-3.5 w-3.5 text-white/30 transition-all duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[#F16B0D]" />
+                          </div>
+                        </a>
+                      ))}
+                    </div>
+
+                    {filteredRepositories.length > DEFAULT_VISIBLE_REPOS && (
+                      <div className="mt-5">
+                        <button
+                          type="button"
+                          onClick={() => setShowAllRepos((prev) => !prev)}
+                          className="min-h-11 cursor-pointer rounded-full border border-white/[0.1] bg-white/[0.03] px-5 py-2.5 text-xs font-medium text-white/75 transition-colors hover:border-white/25 hover:bg-white/[0.07] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D] sm:min-h-0 sm:py-2"
+                        >
+                          {showAllRepos
+                            ? 'Show fewer repositories'
+                            : `Show all ${filteredRepositories.length} repositories`}
+                        </button>
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             </div>
           </div>
 
-          <div className="mt-[4vw] flex flex-col items-center justify-between gap-6 rounded-[28px] border border-white/10 bg-[#0d0d10] p-[2.6vw] sm:flex-row max-[1025px]:p-7 max-md:mt-8 max-md:p-5">
+          {/* Restrained Closing Return Bar */}
+          <div className="mt-14 flex flex-col items-start justify-between gap-6 border-t border-white/[0.08] pt-10 sm:flex-row sm:items-center lg:mt-20">
             <div>
-              <p className="font-mono text-xs uppercase tracking-[0.22em] text-[#F16B0D]">
-                Navigation // Return
+              <p className="text-xl font-normal tracking-[-0.02em] text-white sm:text-2xl">
+                Ready to head back to the portfolio?
               </p>
-              <p className="mt-1.5 text-xl font-normal tracking-tight text-white sm:text-2xl">
-                Ready to return to the main portfolio showcase?
+              <p className="mt-1 text-sm text-white/50">
+                Return to selected works, experience, and contact details.
               </p>
             </div>
+
             <HoldChargeButton
               size="compact"
               label="Back to Portfolio"
@@ -870,13 +1182,11 @@ export default function GitHubActivityView() {
               disabled={isPulling}
               allowQuickClick
               ariaLabel="Return to main portfolio"
-              onComplete={() => triggerPagePull('/', 'back', 'PORTFOLIO SHOWCASE')}
+              onComplete={() => triggerPagePull('/', 'back', 'Portfolio')}
             />
           </div>
         </section>
       </main>
-
-      <Footer />
     </div>
   );
 }
