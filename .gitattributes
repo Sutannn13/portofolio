@@ -1,0 +1,5 @@
+# Prevent scraped HTML/JS/CSS verification dumps and static public assets
+# from skewing GitHub Linguist repository language detection away from TypeScript.
+scripts/** linguist-vendored
+docs/** linguist-documentation
+public/** linguist-vendored

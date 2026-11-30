@@ -69,13 +69,125 @@ export const GITHUB_USERNAME = 'Sutannn13';
 export const LANGUAGE_COLORS: Record<string, string> = {
   TypeScript: '#F16B0D',
   JavaScript: '#F59E0B',
-  CSS: '#FB923C',
-  Blade: '#EA580C',
   PHP: '#D97706',
   Python: '#FBBF24',
-  HTML: '#E61416',
+  Go: '#FB923C',
+  Rust: '#EA580C',
+  Java: '#E61416',
+  Shell: '#A1A1AA',
+  SQL: '#D97706',
   Other: '#71717A',
 };
+
+/**
+ * Known repository-level overrides where GitHub Linguist byte counts are skewed by
+ * scraped HTML/CSS verification fixtures rather than application source code.
+ */
+const REPO_PROGRAMMING_LANGUAGE_OVERRIDES: Readonly<Record<string, string>> = {
+  'sutannn13/portofolio': 'TypeScript',
+};
+
+/**
+ * Authoritative mapping from GitHub Linguist language strings to canonical programming languages.
+ * Markup, stylesheet, config, and document formats (HTML, CSS, SCSS, Markdown, JSON, TeX, Typst, etc.)
+ * are intentionally omitted so `normalizeProgrammingLanguage` returns `null` for non-programming labels.
+ */
+const CANONICAL_PROGRAMMING_LANGUAGES: Readonly<Record<string, string>> = {
+  typescript: 'TypeScript',
+  javascript: 'JavaScript',
+  php: 'PHP',
+  blade: 'PHP',
+  python: 'Python',
+  'jupyter notebook': 'Python',
+  go: 'Go',
+  rust: 'Rust',
+  java: 'Java',
+  kotlin: 'Kotlin',
+  swift: 'Swift',
+  dart: 'Dart',
+  c: 'C',
+  'c++': 'C++',
+  'c#': 'C#',
+  ruby: 'Ruby',
+  lua: 'Lua',
+  luau: 'Luau',
+  shell: 'Shell',
+  powershell: 'PowerShell',
+  sql: 'SQL',
+  r: 'R',
+  scala: 'Scala',
+  elixir: 'Elixir',
+  zig: 'Zig',
+  solidity: 'Solidity',
+};
+
+export function normalizeProgrammingLanguage(
+  rawLanguage: string | null | undefined,
+  repoFullName?: string | null
+): string | null {
+  if (repoFullName) {
+    const override = REPO_PROGRAMMING_LANGUAGE_OVERRIDES[repoFullName.trim().toLowerCase()];
+    if (override) return override;
+  }
+  if (!rawLanguage) return null;
+  const key = rawLanguage.trim().toLowerCase();
+  if (!key) return null;
+  return CANONICAL_PROGRAMMING_LANGUAGES[key] ?? null;
+}
+
+export function computeProgrammingLanguageShares(
+  repos: ReadonlyArray<{ language: string | null | undefined; fullName?: string | null }>
+): LanguageShare[] {
+  const counts = new Map<string, number>();
+  for (const repo of repos) {
+    const lang = normalizeProgrammingLanguage(repo.language, repo.fullName);
+    if (!lang) continue;
+    counts.set(lang, (counts.get(lang) || 0) + 1);
+  }
+
+  const topEntries = Array.from(counts.entries())
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, 6);
+
+  const total = topEntries.reduce((sum, [, count]) => sum + count, 0);
+  if (total === 0) return [];
+
+  // Largest-remainder rounding guarantees percentages are >= 1 and sum to exactly 100.
+  const exact = topEntries.map(([language, count], idx) => {
+    const rawPct = (count / total) * 100;
+    const floored = Math.max(1, Math.floor(rawPct));
+    return {
+      language,
+      count,
+      floored,
+      remainder: rawPct - Math.floor(rawPct),
+      idx,
+    };
+  });
+
+  const diff = 100 - exact.reduce((sum, item) => sum + item.floored, 0);
+  if (diff > 0) {
+    const byRemainderDesc = [...exact].sort((a, b) => b.remainder - a.remainder || a.idx - b.idx);
+    for (let i = 0; i < diff; i++) {
+      byRemainderDesc[i % byRemainderDesc.length].floored += 1;
+    }
+  } else if (diff < 0) {
+    const adjustable = [...exact]
+      .filter((item) => item.floored > 1)
+      .sort((a, b) => a.remainder - b.remainder || b.floored - a.floored);
+    for (let i = 0; i < -diff && adjustable.length > 0; i++) {
+      const target = adjustable[i % adjustable.length];
+      if (target.floored > 1) target.floored -= 1;
+    }
+  }
+
+  return exact.map((item) => ({
+    language: item.language,
+    count: item.count,
+    percentage: item.floored,
+    color: LANGUAGE_COLORS[item.language] || LANGUAGE_COLORS.Other,
+  }));
+}
 
 const VERIFIED_NON_ZERO_CONTRIBUTIONS: Record<string, [number, number]> = {
   "2026-01-07": [
@@ -606,6 +718,36 @@ export const VERIFIED_GITHUB_FALLBACK: GitHubDashboardData = {
   totalContributionsLastYear: 515,
   repositories: [
   {
+    "id": 1441938425,
+    "name": "portofolio",
+    "fullName": "Sutannn13/portofolio",
+    "description": null,
+    "language": "TypeScript",
+    "stars": 0,
+    "forks": 0,
+    "pushedAt": "2026-11-29T15:48:40Z",
+    "updatedAt": "2026-11-11T14:32:31Z",
+    "htmlUrl": "https://github.com/Sutannn13/portofolio",
+    "homepage": null,
+    "topics": [],
+    "isFork": false
+  },
+  {
+    "id": 1464499902,
+    "name": "laporan-generator",
+    "fullName": "Sutannn13/laporan-generator",
+    "description": null,
+    "language": "Python",
+    "stars": 1,
+    "forks": 0,
+    "pushedAt": "2026-11-27T09:10:31Z",
+    "updatedAt": "2026-11-19T19:21:16Z",
+    "htmlUrl": "https://github.com/Sutannn13/laporan-generator",
+    "homepage": null,
+    "topics": [],
+    "isFork": false
+  },
+  {
     "id": 1428263597,
     "name": "templatebsi-fork",
     "fullName": "Sutannn13/templatebsi-fork",
@@ -670,7 +812,7 @@ export const VERIFIED_GITHUB_FALLBACK: GitHubDashboardData = {
     "name": "jakarta-tech-expo",
     "fullName": "Sutannn13/jakarta-tech-expo",
     "description": null,
-    "language": "HTML",
+    "language": null,
     "stars": 0,
     "forks": 0,
     "pushedAt": "2026-08-31T19:47:55Z",
@@ -811,6 +953,21 @@ export const VERIFIED_GITHUB_FALLBACK: GitHubDashboardData = {
     "pushedAt": "2026-05-22T09:57:54Z",
     "updatedAt": "2026-05-22T09:58:04Z",
     "htmlUrl": "https://github.com/Sutannn13/SKILLMATCH.AI",
+    "homepage": null,
+    "topics": [],
+    "isFork": false
+  },
+  {
+    "id": 1202243872,
+    "name": "toko-listrik-arip",
+    "fullName": "Sutannn13/toko-listrik-arip",
+    "description": "toko peralatan warung arip",
+    "language": "PHP",
+    "stars": 1,
+    "forks": 0,
+    "pushedAt": "2026-05-16T12:29:05Z",
+    "updatedAt": "2026-05-16T12:29:09Z",
+    "htmlUrl": "https://github.com/Sutannn13/toko-listrik-arip",
     "homepage": null,
     "topics": [],
     "isFork": false
@@ -970,12 +1127,10 @@ export const VERIFIED_GITHUB_FALLBACK: GitHubDashboardData = {
   ],
   contributions: buildFallbackContributions(),
   languages: [
-    { language: 'TypeScript', count: 14, percentage: 54, color: LANGUAGE_COLORS.TypeScript },
-    { language: 'JavaScript', count: 4, percentage: 15, color: LANGUAGE_COLORS.JavaScript },
-    { language: 'CSS', count: 3, percentage: 12, color: LANGUAGE_COLORS.CSS },
-    { language: 'Blade / PHP', count: 3, percentage: 11, color: LANGUAGE_COLORS.Blade },
-    { language: 'Python', count: 1, percentage: 4, color: LANGUAGE_COLORS.Python },
-    { language: 'HTML', count: 1, percentage: 4, color: LANGUAGE_COLORS.HTML },
+    { language: 'TypeScript', count: 10, percentage: 53, color: LANGUAGE_COLORS.TypeScript },
+    { language: 'JavaScript', count: 5, percentage: 26, color: LANGUAGE_COLORS.JavaScript },
+    { language: 'PHP', count: 2, percentage: 11, color: LANGUAGE_COLORS.PHP },
+    { language: 'Python', count: 2, percentage: 10, color: LANGUAGE_COLORS.Python },
   ],
   syncedAt: '2026-11-01T10:00:00.000Z',
   isLive: false,
@@ -1045,11 +1200,24 @@ interface RawRepoCommit {
   };
 }
 
-const CACHE_STORAGE_KEY = 'johann_gh_telemetry_cache_v4';
+const CACHE_STORAGE_KEY = 'johann_gh_telemetry_cache_v5';
 const CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes
 
 let memoryCachedData: { data: GitHubDashboardData; timestamp: number } | null = null;
 let inFlightPromise: Promise<GitHubDashboardData> | null = null;
+
+function sanitizeDashboardData(data: GitHubDashboardData): GitHubDashboardData {
+  const repositories = data.repositories.map((r) => ({
+    ...r,
+    language: normalizeProgrammingLanguage(r.language, r.fullName),
+  }));
+  const computedShares = computeProgrammingLanguageShares(repositories);
+  return {
+    ...data,
+    repositories,
+    languages: computedShares.length > 0 ? computedShares : VERIFIED_GITHUB_FALLBACK.languages,
+  };
+}
 
 function readCachedTelemetry(): GitHubDashboardData | null {
   const now = Date.now();
@@ -1062,8 +1230,9 @@ function readCachedTelemetry(): GitHubDashboardData | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as { data?: GitHubDashboardData; timestamp?: number };
     if (parsed?.data && typeof parsed.timestamp === 'number' && now - parsed.timestamp < CACHE_TTL_MS) {
-      memoryCachedData = { data: parsed.data, timestamp: parsed.timestamp };
-      return parsed.data;
+      const sanitized = sanitizeDashboardData(parsed.data);
+      memoryCachedData = { data: sanitized, timestamp: parsed.timestamp };
+      return sanitized;
     }
   } catch {
     // Ignore storage access errors
@@ -1176,36 +1345,19 @@ export async function fetchGitHubDashboardData(forceRefresh = false): Promise<Gi
         totalStars = reposJson.reduce((acc, r) => acc + (r.stargazers_count || 0), 0);
         totalForks = reposJson.reduce((acc, r) => acc + (r.forks_count || 0), 0);
 
-        const langCounter: Record<string, number> = {};
-        let totalWithLang = 0;
-        for (const r of reposJson) {
-          if (!r.language) continue;
-          const key = r.language === 'Blade' || r.language === 'PHP' ? 'Blade / PHP' : r.language;
-          langCounter[key] = (langCounter[key] || 0) + 1;
-          totalWithLang += 1;
+        const computedLanguages = computeProgrammingLanguageShares(
+          reposJson.map((r) => ({ language: r.language, fullName: r.full_name }))
+        );
+        if (computedLanguages.length > 0) {
+          languages = computedLanguages;
         }
 
-        if (totalWithLang > 0) {
-          languages = Object.entries(langCounter)
-            .sort((a, b) => b[1] - a[1])
-            .slice(0, 6)
-            .map(([lang, count]) => ({
-              language: lang,
-              count,
-              percentage: Math.max(1, Math.round((count / totalWithLang) * 100)),
-              color:
-                lang === 'Blade / PHP'
-                  ? LANGUAGE_COLORS.Blade
-                  : LANGUAGE_COLORS[lang] || LANGUAGE_COLORS.Other,
-            }));
-        }
-
-        repositories = reposJson.slice(0, 16).map((r) => ({
+        repositories = reposJson.slice(0, 50).map((r) => ({
           id: r.id,
           name: r.name,
           fullName: r.full_name,
           description: r.description || null,
-          language: r.language || null,
+          language: normalizeProgrammingLanguage(r.language, r.full_name),
           stars: r.stargazers_count || 0,
           forks: r.forks_count || 0,
           pushedAt: r.pushed_at,

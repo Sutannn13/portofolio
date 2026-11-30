@@ -13,6 +13,7 @@ import {
   fetchGitHubDashboardData,
   formatRelativeTime,
   LANGUAGE_COLORS,
+  normalizeProgrammingLanguage,
   VERIFIED_GITHUB_FALLBACK,
   type ContributionDay,
   type GitHubDashboardData,
@@ -418,12 +419,20 @@ export default function GitHubActivityView() {
   }, [data.events, activeTab]);
 
   const availableLanguages = useMemo(() => {
-    const set = new Set<string>(['All']);
+    const counts = new Map<string, number>();
     data.repositories.forEach((r) => {
-      if (r.language) set.add(r.language);
+      const progLang = normalizeProgrammingLanguage(r.language, r.fullName);
+      if (progLang) {
+        counts.set(progLang, (counts.get(progLang) || 0) + 1);
+      }
     });
-    return Array.from(set);
+    const sorted = Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([lang]) => lang);
+    return ['All', ...sorted];
   }, [data.repositories]);
+
+  const effectiveLangFilter = availableLanguages.includes(langFilter) ? langFilter : 'All';
 
   const filteredRepositories = useMemo(() => {
     const q = repoQuery.trim().toLowerCase();
@@ -453,16 +462,17 @@ export default function GitHubActivityView() {
     }
 
     return baseList.filter((r) => {
-      const matchesLang = langFilter === 'All' || r.language === langFilter;
+      const repoLang = normalizeProgrammingLanguage(r.language, r.fullName);
+      const matchesLang = effectiveLangFilter === 'All' || repoLang === effectiveLangFilter;
       const matchesQuery =
         !q ||
         r.name.toLowerCase().includes(q) ||
         (r.description && r.description.toLowerCase().includes(q)) ||
-        (r.language && r.language.toLowerCase().includes(q)) ||
+        (repoLang && repoLang.toLowerCase().includes(q)) ||
         r.fullName.toLowerCase().includes(q);
       return matchesLang && matchesQuery;
     });
-  }, [activeTab, data.repositories, langFilter, repoQuery]);
+  }, [activeTab, data.repositories, effectiveLangFilter, repoQuery]);
 
   const recentlyActive = useMemo(() => data.repositories.slice(0, 3), [data.repositories]);
   const visibleEvents = showAllEvents
@@ -840,13 +850,18 @@ export default function GitHubActivityView() {
               >
                 <div>
                   <div className="flex items-center justify-between gap-3 text-xs">
-                    <span className="inline-flex items-center gap-2 text-white/65">
-                      <span
-                        className="h-2 w-2 rounded-full"
-                        style={{ backgroundColor: getLanguageColor(repo.language) }}
-                      />
-                      <span>{repo.language || 'Repository'}</span>
-                    </span>
+                    {(() => {
+                      const repoLang = normalizeProgrammingLanguage(repo.language, repo.fullName);
+                      return (
+                        <span className="inline-flex items-center gap-2 text-white/65">
+                          <span
+                            className="h-2 w-2 rounded-full"
+                            style={{ backgroundColor: getLanguageColor(repoLang) }}
+                          />
+                          <span>{repoLang || 'Repository'}</span>
+                        </span>
+                      );
+                    })()}
                     <span className="tabular-nums text-white/40">
                       {formatRelativeTime(repo.pushedAt, data.syncedAt)}
                     </span>
@@ -1052,11 +1067,11 @@ export default function GitHubActivityView() {
 
               <div
                 role="group"
-                aria-label="Filter repositories by language"
+                aria-label="Filter repositories by programming language"
                 className="mb-5 flex flex-wrap items-center gap-2"
               >
                 {availableLanguages.map((lang) => {
-                  const isSelected = langFilter === lang;
+                  const isSelected = effectiveLangFilter === lang;
                   const isIconTile = lang !== 'All' && hasLanguageIcon(lang);
 
                   if (isIconTile) {
@@ -1126,7 +1141,7 @@ export default function GitHubActivityView() {
                 {filteredRepositories.length === 0 ? (
                   <div className="py-14 text-center">
                     <p className="text-sm text-white/65">
-                      No repositories match &ldquo;{repoQuery}&rdquo; in {langFilter}.
+                      No repositories match &ldquo;{repoQuery}&rdquo; in {effectiveLangFilter}.
                     </p>
                     <button
                       type="button"
@@ -1182,15 +1197,18 @@ export default function GitHubActivityView() {
                           </div>
 
                           <div className="flex shrink-0 flex-wrap items-center gap-4 text-xs text-white/50">
-                            {repo.language && (
-                              <span className="inline-flex items-center gap-1.5 text-white/75">
-                                <span
-                                  className="h-2 w-2 rounded-full"
-                                  style={{ backgroundColor: getLanguageColor(repo.language) }}
-                                />
-                                {repo.language}
-                              </span>
-                            )}
+                            {(() => {
+                              const repoLang = normalizeProgrammingLanguage(repo.language, repo.fullName);
+                              return repoLang ? (
+                                <span className="inline-flex items-center gap-1.5 text-white/75">
+                                  <span
+                                    className="h-2 w-2 rounded-full"
+                                    style={{ backgroundColor: getLanguageColor(repoLang) }}
+                                  />
+                                  {repoLang}
+                                </span>
+                              ) : null;
+                            })()}
                             <span className="tabular-nums">
                               {formatRelativeTime(repo.pushedAt, data.syncedAt)}
                             </span>
