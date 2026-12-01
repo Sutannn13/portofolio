@@ -8,11 +8,18 @@ import { SVGLoader } from 'three/examples/jsm/loaders/SVGLoader.js';
 import gsap from 'gsap';
 import { useLenis } from 'lenis/react';
 import { HOST_GROTESK_3D_FONT } from '@/lib/hostGrotesk3dFont';
+import {
+  createContactGlowMaterial,
+  createEmberParticles,
+  createEmberRailMaterial,
+  createObsidianFloorMaterial,
+  createPortalHaloMaterial,
+  createShockwaveMaterial,
+} from '@/lib/preloaderShaders';
 
 const WORDMARK = 'SUTANNN13';
 const ACCENT_FROM = 7;
 const WELCOME_WORD = 'WELCOME';
-const PRELOADER_SESSION_KEY = 'sutan_intro_seen_v1';
 
 const GITHUB_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"/></svg>`;
 
@@ -22,34 +29,15 @@ interface PreloaderProps {
   onComplete?: () => void;
 }
 
-// Survives client-side navigation; tab reloads are handled via sessionStorage.
+// In-memory only: resets on every full browser refresh (F5/reload) so the 3D welcome plays again,
+// while skipping cleanly during client-side route navigation (e.g. returning from /activity).
 let hasPlayedOnce = false;
 
-function readSessionSeen(): boolean {
-  try {
-    return typeof window !== 'undefined' && window.sessionStorage.getItem(PRELOADER_SESSION_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-function markSessionSeen(): void {
-  hasPlayedOnce = true;
-  try {
-    if (typeof window !== 'undefined') {
-      window.sessionStorage.setItem(PRELOADER_SESSION_KEY, '1');
-    }
-  } catch {
-    /* ignore restricted storage environments */
-  }
-}
-
-/** Builds a dark Cinema 4D-style studio softbox environment texture for crisp metallic PBR reflections. */
+/** Builds a dark studio softbox environment texture for specular metallic bevel reflections. */
 function createStudioEnvironment(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
   const pmrem = new THREE.PMREMGenerator(renderer);
-
   const envScene = new THREE.Scene();
-  envScene.background = new THREE.Color(0x040404);
+  envScene.background = new THREE.Color(0x040405);
 
   const panelGeo = new THREE.PlaneGeometry(1, 1);
 
@@ -73,13 +61,14 @@ function createStudioEnvironment(renderer: THREE.WebGLRenderer): THREE.WebGLRend
   };
 
   const mats = [
-    addSoftbox(0xffffff, 3.8, [0, 9, 3], [Math.PI / 2, 0, 0], [14, 3]),
-    addSoftbox(0xdbe7f5, 1.8, [-9, 4.5, 4], [0, Math.PI / 2.4, 0], [6, 4.5]),
-    addSoftbox(0xf0640d, 3.6, [9, 3.2, -1], [0, -Math.PI / 2.2, 0], [6, 3.5]),
-    addSoftbox(0xff6a1a, 1.4, [0, 3.5, -11], [0, 0, 0], [9, 1.8]),
+    addSoftbox(0xffffff, 4.1, [0, 9.4, 3.2], [Math.PI / 2, 0, 0], [16, 3.2]),
+    addSoftbox(0xd6e4f7, 2.0, [-9.5, 4.6, 4.4], [0, Math.PI / 2.35, 0], [6.5, 4.8]),
+    addSoftbox(0xf0640d, 4.0, [9.2, 3.0, -1.2], [0, -Math.PI / 2.15, 0], [6.8, 3.8]),
+    addSoftbox(0xff7728, 1.8, [0, 3.6, -12], [0, 0, 0], [11, 2.2]),
+    addSoftbox(0xb01205, 1.5, [0, -4.5, -8.5], [Math.PI / 5, 0, 0], [10, 2.0]),
   ];
 
-  const envRT = pmrem.fromScene(envScene, 0.035);
+  const envRT = pmrem.fromScene(envScene, 0.032);
   panelGeo.dispose();
   mats.forEach((m) => m.dispose());
   pmrem.dispose();
@@ -89,11 +78,14 @@ function createStudioEnvironment(renderer: THREE.WebGLRenderer): THREE.WebGLRend
 export default function Preloader({ onComplete }: PreloaderProps) {
   const [skip] = useState(() => hasPlayedOnce);
   const [done, setDone] = useState(skip);
-  const [showSkipControl, setShowSkipControl] = useState(false);
+  const [showControls, setShowControls] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
   const backdropRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const irisRingRef = useRef<HTMLDivElement | null>(null);
+  const emberVeilRef = useRef<HTMLDivElement | null>(null);
   const captionOneRef = useRef<HTMLDivElement | null>(null);
   const captionTwoRef = useRef<HTMLDivElement | null>(null);
   const skipBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -104,6 +96,7 @@ export default function Preloader({ onComplete }: PreloaderProps) {
   const handoffRef = useRef(skip);
   const unlockedRef = useRef(skip);
   const skipActionRef = useRef<(() => void) | null>(null);
+  const togglePauseRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     lenisRef.current = lenis;
@@ -120,6 +113,10 @@ export default function Preloader({ onComplete }: PreloaderProps) {
     skipActionRef.current?.();
   }, []);
 
+  const handlePauseToggle = useCallback(() => {
+    togglePauseRef.current?.();
+  }, []);
+
   useEffect(() => {
     const dispatchHandoff = (mode: PreloaderHandoffMode) => {
       if (handoffRef.current) return;
@@ -131,7 +128,7 @@ export default function Preloader({ onComplete }: PreloaderProps) {
       dispatchHandoff(mode);
       if (unlockedRef.current) return;
       unlockedRef.current = true;
-      markSessionSeen();
+      hasPlayedOnce = true;
       window.dispatchEvent(new CustomEvent('preloader:complete', { detail: { mode } }));
       try {
         completeRef.current?.();
@@ -140,22 +137,9 @@ export default function Preloader({ onComplete }: PreloaderProps) {
       }
     };
 
-    // Returning via client-side navigation: restore Hero instantly with zero overlay delay.
+    // Returning via client-side navigation: restore Hero immediately.
     if (skip) {
       lenisRef.current?.start();
-      const t = window.setTimeout(() => {
-        dispatchComplete('quick');
-        setDone(true);
-      }, 0);
-      return () => window.clearTimeout(t);
-    }
-
-    // Same-tab full reload after already watching the 3D intro: skip 3D and play short Hero entrance.
-    if (readSessionSeen()) {
-      lenisRef.current?.start();
-      if (rootRef.current) {
-        rootRef.current.style.visibility = 'hidden';
-      }
       const t = window.setTimeout(() => {
         dispatchComplete('quick');
         setDone(true);
@@ -193,16 +177,24 @@ export default function Preloader({ onComplete }: PreloaderProps) {
       return runCalmFallback();
     }
 
-    // Paint the Skip intro control on frame 1 before WebGL compiles shaders.
     let disposed = false;
     let skipped = false;
+    let paused = false;
     let stopRenderLoop = false;
     let unmountTimer: number | undefined;
+    let pauseKeepAliveId: number | undefined;
     let idleHandle: number | undefined;
     let initRafId = 0;
     let bootTimerId: number | undefined;
     let cleanupScene: (() => void) | null = null;
     let activeTimeline: gsap.core.Timeline | null = null;
+
+    const clearPauseKeepAlive = () => {
+      if (pauseKeepAliveId !== undefined) {
+        window.clearInterval(pauseKeepAliveId);
+        pauseKeepAliveId = undefined;
+      }
+    };
 
     const scheduleDeferredDispose = (delayMs: number) => {
       if (unmountTimer !== undefined) window.clearTimeout(unmountTimer);
@@ -218,13 +210,37 @@ export default function Preloader({ onComplete }: PreloaderProps) {
       }, delayMs);
     };
 
+    const togglePause = () => {
+      if (skipped || unlockedRef.current || !activeTimeline) return;
+      paused = !paused;
+      setIsPaused(paused);
+      if (paused) {
+        activeTimeline.pause();
+        // Keep Hero's 12s safety fallback from prematurely firing while user intentionally inspects a paused frame.
+        clearPauseKeepAlive();
+        pauseKeepAliveId = window.setInterval(() => {
+          if (paused && !disposed && !skipped && !handoffRef.current) {
+            window.dispatchEvent(new CustomEvent('preloader:ready'));
+          }
+        }, 6000);
+      } else {
+        clearPauseKeepAlive();
+        window.dispatchEvent(new CustomEvent('preloader:ready'));
+        activeTimeline.resume();
+      }
+    };
+    togglePauseRef.current = togglePause;
+
     const triggerSkip = () => {
       if (skipped || unlockedRef.current) return;
       skipped = true;
+      paused = false;
       stopRenderLoop = true;
+      clearPauseKeepAlive();
       window.cancelAnimationFrame(initRafId);
       if (bootTimerId !== undefined) window.clearTimeout(bootTimerId);
-      setShowSkipControl(false);
+      setShowControls(false);
+      setIsPaused(false);
       activeTimeline?.kill();
       if (backdropRef.current) {
         backdropRef.current.style.display = 'none';
@@ -249,15 +265,21 @@ export default function Preloader({ onComplete }: PreloaderProps) {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         triggerSkip();
+      } else if (e.code === 'Space' && document.activeElement !== skipBtnRef.current) {
+        // Avoid double-triggering if the Pause button itself is focused (native button click handles Space).
+        const activeTag = document.activeElement?.tagName;
+        if (activeTag !== 'BUTTON') {
+          e.preventDefault();
+          togglePause();
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    setShowSkipControl(true);
+    setShowControls(true);
 
     const bootWebGLScene = () => {
       if (disposed || skipped || !canvasRef.current) return;
 
-      // --- THREE.JS PHYSICAL STUDIO 3D SCENE ---
       let renderer: THREE.WebGLRenderer;
       try {
         renderer = new THREE.WebGLRenderer({
@@ -267,800 +289,1233 @@ export default function Preloader({ onComplete }: PreloaderProps) {
           powerPreference: 'high-performance',
         });
       } catch {
-        setShowSkipControl(false);
+        setShowControls(false);
         runCalmFallback();
         return;
       }
 
-    const geometries: THREE.BufferGeometry[] = [];
-    const materials: THREE.Material[] = [];
-    const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
-      geometries.push(g);
-      return g;
-    };
-    const trackMat = <T extends THREE.Material>(m: T): T => {
-      materials.push(m);
-      return m;
-    };
-
-    const getViewportScale = (w: number, h: number) => {
-      const aspect = w / Math.max(1, h);
-      if (aspect < 1) return Math.min(3.8, 1.62 / aspect);
-      if (aspect < 1.48) return 1.48 / aspect;
-      return 1;
-    };
-
-    const initW = window.innerWidth;
-    const initH = window.innerHeight;
-    let vpScale = getViewportScale(initW, initH);
-
-    // Adaptive fidelity: cap DPR and skip mirrored reflection pass on mobile (<768px) or <=4 CPU cores.
-    const cpuCores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 8 : 8;
-    const isLowPower = initW < 768 || cpuCores <= 4;
-    const enableReflection = !isLowPower;
-
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isLowPower ? 1.25 : 1.5));
-    renderer.setSize(initW, initH, false);
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.18;
-    renderer.shadowMap.enabled = false;
-    renderer.localClippingEnabled = true;
-
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x050505);
-    const fog = new THREE.Fog(0x050505, 8.2 * vpScale, 8.2 * vpScale + 15);
-    scene.fog = fog;
-
-    const envRT = createStudioEnvironment(renderer);
-    scene.environment = envRT.texture;
-
-    const camera = new THREE.PerspectiveCamera(38, initW / Math.max(1, initH), 0.1, 100);
-
-    const clipAbove = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0.002);
-    const clipBelow = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0.002);
-
-    // --- Studio Lighting Rig (Directional + Point only -> single lean PBR shader branch) ---
-    const ambient = new THREE.AmbientLight(0xffffff, 0.34);
-    scene.add(ambient);
-
-    const keyLight = new THREE.DirectionalLight(0xfff8f2, 2.6);
-    keyLight.position.set(3.2, 8.5, 7.2);
-    scene.add(keyLight);
-
-    const rimBackLight = new THREE.DirectionalLight(0xff6b1a, 2.35);
-    rimBackLight.position.set(-4, 4.5, -6);
-    scene.add(rimBackLight);
-
-    const coolFillLight = new THREE.DirectionalLight(0xc2d4ec, 1.1);
-    coolFillLight.position.set(-6, 3.5, 5.5);
-    scene.add(coolFillLight);
-
-    const emberLight = new THREE.PointLight(0xf0640d, 10, 8.2, 2);
-    emberLight.position.set(-3.5, 1.3, 1.6);
-    scene.add(emberLight);
-
-    // --- Pitch-Black Reflective Obsidian Studio Floor (y = 0) ---
-    const floorGeo = trackGeo(new THREE.PlaneGeometry(56, 56));
-    const floorMat = trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0x020202,
-        metalness: 0.12,
-        roughness: 0.22,
-        envMapIntensity: 0.05,
-        transparent: enableReflection,
-        opacity: enableReflection ? 0.76 : 1,
-      })
-    );
-    const floorMesh = new THREE.Mesh(floorGeo, floorMat);
-    floorMesh.rotation.x = -Math.PI / 2;
-    floorMesh.position.y = 0;
-    scene.add(floorMesh);
-
-    const mainStage = new THREE.Group();
-    const reflectStage = new THREE.Group();
-    reflectStage.scale.y = -1;
-    reflectStage.position.y = -0.006;
-    reflectStage.visible = enableReflection;
-    scene.add(mainStage);
-    if (enableReflection) {
-      scene.add(reflectStage);
-    }
-
-    const fontLoader = new FontLoader();
-    const font = fontLoader.parse(HOST_GROTESK_3D_FONT);
-
-    const makeMaterials = (clipPlane: THREE.Plane) => {
-      const whiteFront = trackMat(
-        new THREE.MeshStandardMaterial({
-          color: 0xf4f4f4,
-          metalness: 0.3,
-          roughness: 0.18,
-          envMapIntensity: 1.35,
-          clippingPlanes: [clipPlane],
-        })
-      );
-      const darkMetallicSide = trackMat(
-        new THREE.MeshStandardMaterial({
-          color: 0x201d1b,
-          metalness: 0.94,
-          roughness: 0.18,
-          envMapIntensity: 1.65,
-          clippingPlanes: [clipPlane],
-        })
-      );
-      const emberFront = trackMat(
-        new THREE.MeshStandardMaterial({
-          color: 0xf0640d,
-          emissive: 0x591800,
-          emissiveIntensity: 0.45,
-          metalness: 0.52,
-          roughness: 0.2,
-          envMapIntensity: 1.45,
-          clippingPlanes: [clipPlane],
-        })
-      );
-      const emberSide = trackMat(
-        new THREE.MeshStandardMaterial({
-          color: 0x6b2204,
-          emissive: 0x260800,
-          emissiveIntensity: 0.35,
-          metalness: 0.9,
-          roughness: 0.18,
-          envMapIntensity: 1.5,
-          clippingPlanes: [clipPlane],
-        })
-      );
-      const coinBody = trackMat(
-        new THREE.MeshStandardMaterial({
-          color: 0x121212,
-          metalness: 0.9,
-          roughness: 0.2,
-          envMapIntensity: 1.55,
-          clippingPlanes: [clipPlane],
-        })
-      );
-      const coinRim = trackMat(
-        new THREE.MeshStandardMaterial({
-          color: 0xf0640d,
-          emissive: 0x451200,
-          emissiveIntensity: 0.42,
-          metalness: 0.88,
-          roughness: 0.16,
-          envMapIntensity: 1.6,
-          clippingPlanes: [clipPlane],
-        })
-      );
-      const chromeSilver = trackMat(
-        new THREE.MeshStandardMaterial({
-          color: 0xfafafa,
-          metalness: 0.78,
-          roughness: 0.12,
-          envMapIntensity: 1.5,
-          clippingPlanes: [clipPlane],
-        })
-      );
-      const darkArch = trackMat(
-        new THREE.MeshStandardMaterial({
-          color: 0x151312,
-          metalness: 0.95,
-          roughness: 0.16,
-          envMapIntensity: 1.7,
-          clippingPlanes: [clipPlane],
-        })
-      );
-      const emberRail = trackMat(
-        new THREE.MeshStandardMaterial({
-          color: 0xf0640d,
-          emissive: 0xf0640d,
-          emissiveIntensity: 1.5,
-          roughness: 0.3,
-          metalness: 0.5,
-        })
-      );
-      return {
-        whiteFront,
-        darkMetallicSide,
-        emberFront,
-        emberSide,
-        coinBody,
-        coinRim,
-        chromeSilver,
-        darkArch,
-        emberRail,
+      const geometries: THREE.BufferGeometry[] = [];
+      const materials: THREE.Material[] = [];
+      const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
+        geometries.push(g);
+        return g;
       };
-    };
+      const trackMat = <T extends THREE.Material>(m: T): T => {
+        materials.push(m);
+        return m;
+      };
 
-    const matsMain = makeMaterials(clipAbove);
-    const matsRefl = enableReflection ? makeMaterials(clipBelow) : null;
+      const getViewportScale = (w: number, h: number) => {
+        const aspect = w / Math.max(1, h);
+        if (aspect < 1) return Math.min(3.85, 1.76 / aspect);
+        if (aspect < 1.48) return 1.52 / aspect;
+        return 1;
+      };
 
-    // --- Build 3D Extruded GitHub Octocat Geometry from SVG ---
-    const svgLoader = new SVGLoader();
-    const parsedSvg = svgLoader.parse(GITHUB_SVG);
-    const octoShapes: THREE.Shape[] = [];
-    parsedSvg.paths.forEach((p) => {
-      octoShapes.push(...p.toShapes());
-    });
-    const octoGeo = trackGeo(
-      new THREE.ExtrudeGeometry(octoShapes, {
-        depth: 0.9,
-        bevelEnabled: true,
-        bevelThickness: 0.16,
-        bevelSize: 0.1,
-        bevelSegments: 1,
-        curveSegments: 4,
-      })
-    );
-    octoGeo.computeBoundingBox();
-    if (octoGeo.boundingBox) {
-      const cx = (octoGeo.boundingBox.min.x + octoGeo.boundingBox.max.x) / 2;
-      const cy = (octoGeo.boundingBox.min.y + octoGeo.boundingBox.max.y) / 2;
-      octoGeo.translate(-cx, -cy, -0.45);
-    }
+      const initW = window.innerWidth;
+      const initH = window.innerHeight;
+      let vpScale = getViewportScale(initW, initH);
 
-    const back13Geo = trackGeo(
-      new TextGeometry('13', {
-        font,
-        size: 0.28,
-        depth: 0.032,
-        curveSegments: 4,
-        bevelEnabled: true,
-        bevelThickness: 0.008,
-        bevelSize: 0.006,
-        bevelSegments: 1,
-      })
-    );
-    back13Geo.center();
+      const cpuCores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 8 : 8;
+      const isLowPower = initW < 768 || cpuCores <= 4;
+      const enableReflection = !isLowPower;
+      const pixelRatio = Math.min(window.devicePixelRatio || 1, isLowPower ? 1.25 : 1.5);
 
-    const COIN_R = 0.46;
-    const COIN_THICK = 0.14;
-    const coinDiscGeo = trackGeo(new THREE.CylinderGeometry(COIN_R - 0.02, COIN_R - 0.02, COIN_THICK, 32));
-    coinDiscGeo.rotateX(Math.PI / 2);
-    const coinRimGeo = trackGeo(new THREE.TorusGeometry(COIN_R - 0.025, 0.042, 12, 40));
-    const coinInnerRingGeo = trackGeo(new THREE.TorusGeometry(COIN_R - 0.095, 0.01, 8, 32));
+      renderer.setPixelRatio(pixelRatio);
+      renderer.setSize(initW, initH, false);
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.2;
+      renderer.shadowMap.enabled = false;
+      renderer.localClippingEnabled = true;
 
-    interface LetterRig {
-      main: THREE.Group;
-      refl: THREE.Group | null;
-      xPos: number;
-      isAccent: boolean;
-    }
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x050505);
+      const fog = new THREE.Fog(0x050505, 9.5 * vpScale, 9.5 * vpScale + 18);
+      scene.fog = fog;
 
-    const buildWord3D = (
-      word: string,
-      size: number,
-      depth: number,
-      bevelT: number,
-      bevelS: number,
-      letterSpacing: number,
-      accentFromIndex: number
-    ) => {
-      const containerMain = new THREE.Group();
-      const containerRefl = enableReflection ? new THREE.Group() : null;
-      const letterGeos: THREE.BufferGeometry[] = [];
-      const widths: number[] = [];
+      const envRT = createStudioEnvironment(renderer);
+      scene.environment = envRT.texture;
 
-      const letterGeoCache = new Map<string, { geo: THREE.BufferGeometry; width: number }>();
+      const camera = new THREE.PerspectiveCamera(38, initW / Math.max(1, initH), 0.1, 120);
 
-      for (let i = 0; i < word.length; i++) {
-        const ch = word[i];
-        let cached = letterGeoCache.get(ch);
-        if (!cached) {
-          const g = trackGeo(
-            new TextGeometry(ch, {
-              font,
-              size,
-              depth,
-              curveSegments: 3,
-              bevelEnabled: true,
-              bevelThickness: bevelT,
-              bevelSize: bevelS,
-              bevelSegments: 1,
-            })
-          );
-          g.computeBoundingBox();
-          const bb = g.boundingBox!;
-          const w = bb.max.x - bb.min.x;
-          g.translate(-bb.min.x - w / 2, -bb.min.y, -depth / 2);
-          cached = { geo: g, width: w };
-          letterGeoCache.set(ch, cached);
-        }
-        letterGeos.push(cached.geo);
-        widths.push(cached.width);
+      const clipAbove = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0.002);
+      const clipBelow = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0.002);
+
+      // Studio Lighting Rig
+      const ambient = new THREE.AmbientLight(0xffffff, 0.34);
+      scene.add(ambient);
+
+      const keyLight = new THREE.DirectionalLight(0xfff8f2, 2.75);
+      keyLight.position.set(3.4, 8.8, 7.4);
+      scene.add(keyLight);
+
+      const rimBackLight = new THREE.DirectionalLight(0xff6b1a, 2.45);
+      rimBackLight.position.set(-4.2, 4.6, -7.2);
+      scene.add(rimBackLight);
+
+      const coolFillLight = new THREE.DirectionalLight(0xc2d4ec, 1.15);
+      coolFillLight.position.set(-6.5, 3.6, 5.5);
+      scene.add(coolFillLight);
+
+      const emberLight = new THREE.PointLight(0xf0640d, 11, 10.5, 1.85);
+      emberLight.position.set(-3.4, 1.25, 1.45);
+      scene.add(emberLight);
+
+      const sweepLight = new THREE.PointLight(0xff8c3a, 0, 12, 1.6);
+      sweepLight.position.set(-4.5, 1.5, -3.2);
+      scene.add(sweepLight);
+
+      // Reflective Honed Obsidian Floor (custom shader with distance reflection fade & ember spill)
+      const floorGeo = trackGeo(new THREE.PlaneGeometry(76, 76));
+      const floorMat = trackMat(createObsidianFloorMaterial(enableReflection));
+      floorMat.depthWrite = !enableReflection;
+      const floorMesh = new THREE.Mesh(floorGeo, floorMat);
+      floorMesh.rotation.x = -Math.PI / 2;
+      floorMesh.position.y = 0;
+      floorMesh.renderOrder = 1;
+      scene.add(floorMesh);
+
+      const mainStage = new THREE.Group();
+      const reflectStage = new THREE.Group();
+      reflectStage.scale.y = -1;
+      reflectStage.position.y = -0.005;
+      reflectStage.visible = enableReflection;
+      scene.add(mainStage);
+      if (enableReflection) {
+        scene.add(reflectStage);
       }
 
-      const totalWidth =
-        widths.reduce((acc, w) => acc + w, 0) + letterSpacing * Math.max(0, word.length - 1);
-      let cursorX = -totalWidth / 2;
-      const rigs: LetterRig[] = [];
+      const fontLoader = new FontLoader();
+      const font = fontLoader.parse(HOST_GROTESK_3D_FONT);
 
-      for (let i = 0; i < word.length; i++) {
-        const w = widths[i];
-        const centerX = cursorX + w / 2;
-        cursorX += w + letterSpacing;
+      const makeMaterials = (clipPlane: THREE.Plane) => {
+        const whiteFront = trackMat(
+          new THREE.MeshStandardMaterial({
+            color: 0xf4f4f5,
+            metalness: 0.34,
+            roughness: 0.16,
+            envMapIntensity: 1.42,
+            clippingPlanes: [clipPlane],
+          })
+        );
+        const darkMetallicSide = trackMat(
+          new THREE.MeshStandardMaterial({
+            color: 0x1f1c1a,
+            metalness: 0.94,
+            roughness: 0.17,
+            envMapIntensity: 1.72,
+            clippingPlanes: [clipPlane],
+          })
+        );
+        const emberFront = trackMat(
+          new THREE.MeshStandardMaterial({
+            color: 0xf0640d,
+            emissive: 0x5c1a00,
+            emissiveIntensity: 0.48,
+            metalness: 0.54,
+            roughness: 0.18,
+            envMapIntensity: 1.5,
+            clippingPlanes: [clipPlane],
+          })
+        );
+        const emberSide = trackMat(
+          new THREE.MeshStandardMaterial({
+            color: 0x6f2304,
+            emissive: 0x2b0a00,
+            emissiveIntensity: 0.36,
+            metalness: 0.92,
+            roughness: 0.17,
+            envMapIntensity: 1.55,
+            clippingPlanes: [clipPlane],
+          })
+        );
+        const coinBody = trackMat(
+          new THREE.MeshStandardMaterial({
+            color: 0x111113,
+            metalness: 0.92,
+            roughness: 0.18,
+            envMapIntensity: 1.62,
+            clippingPlanes: [clipPlane],
+          })
+        );
+        const coinRim = trackMat(
+          new THREE.MeshStandardMaterial({
+            color: 0xf0640d,
+            emissive: 0x521500,
+            emissiveIntensity: 0.46,
+            metalness: 0.88,
+            roughness: 0.15,
+            envMapIntensity: 1.72,
+            clippingPlanes: [clipPlane],
+          })
+        );
+        const chromeSilver = trackMat(
+          new THREE.MeshStandardMaterial({
+            color: 0xfafafa,
+            metalness: 0.82,
+            roughness: 0.11,
+            envMapIntensity: 1.6,
+            clippingPlanes: [clipPlane],
+          })
+        );
+        const darkArch = trackMat(
+          new THREE.MeshStandardMaterial({
+            color: 0x141212,
+            metalness: 0.95,
+            roughness: 0.15,
+            envMapIntensity: 1.8,
+            clippingPlanes: [clipPlane],
+          })
+        );
+        const calibrationRing = trackMat(
+          new THREE.MeshStandardMaterial({
+            color: 0xd4d4d8,
+            metalness: 0.88,
+            roughness: 0.16,
+            envMapIntensity: 1.55,
+            clippingPlanes: [clipPlane],
+          })
+        );
+        return {
+          whiteFront,
+          darkMetallicSide,
+          emberFront,
+          emberSide,
+          coinBody,
+          coinRim,
+          chromeSilver,
+          darkArch,
+          calibrationRing,
+        };
+      };
 
-        const isAccent = accentFromIndex >= 0 && i >= accentFromIndex;
-        const mMain = isAccent
-          ? [matsMain.emberFront, matsMain.emberSide]
-          : [matsMain.whiteFront, matsMain.darkMetallicSide];
+      const matsMain = makeMaterials(clipAbove);
+      const matsRefl = enableReflection ? makeMaterials(clipBelow) : null;
 
-        const gMain = new THREE.Group();
-        gMain.position.set(centerX, 0, 0);
-        gMain.add(new THREE.Mesh(letterGeos[i], mMain));
-        containerMain.add(gMain);
-
-        let gRefl: THREE.Group | null = null;
-        if (enableReflection && matsRefl && containerRefl) {
-          const mRefl = isAccent
-            ? [matsRefl.emberFront, matsRefl.emberSide]
-            : [matsRefl.whiteFront, matsRefl.darkMetallicSide];
-          gRefl = new THREE.Group();
-          gRefl.position.set(centerX, 0, 0);
-          gRefl.add(new THREE.Mesh(letterGeos[i], mRefl));
-          containerRefl.add(gRefl);
-        }
-
-        rigs.push({ main: gMain, refl: gRefl, xPos: centerX, isAccent });
+      // Extruded 3D GitHub Octocat Emblem
+      const svgLoader = new SVGLoader();
+      const parsedSvg = svgLoader.parse(GITHUB_SVG);
+      const octoShapes: THREE.Shape[] = [];
+      parsedSvg.paths.forEach((p) => {
+        octoShapes.push(...p.toShapes());
+      });
+      const octoGeo = trackGeo(
+        new THREE.ExtrudeGeometry(octoShapes, {
+          depth: 0.92,
+          bevelEnabled: true,
+          bevelThickness: 0.16,
+          bevelSize: 0.1,
+          bevelSegments: isLowPower ? 1 : 2,
+          curveSegments: isLowPower ? 4 : 6,
+        })
+      );
+      octoGeo.computeBoundingBox();
+      if (octoGeo.boundingBox) {
+        const cx = (octoGeo.boundingBox.min.x + octoGeo.boundingBox.max.x) / 2;
+        const cy = (octoGeo.boundingBox.min.y + octoGeo.boundingBox.max.y) / 2;
+        octoGeo.translate(-cx, -cy, -0.46);
       }
 
-      return { containerMain, containerRefl, rigs, totalWidth };
-    };
+      const back13Geo = trackGeo(
+        new TextGeometry('13', {
+          font,
+          size: 0.28,
+          depth: 0.036,
+          curveSegments: isLowPower ? 4 : 6,
+          bevelEnabled: true,
+          bevelThickness: 0.009,
+          bevelSize: 0.007,
+          bevelSegments: isLowPower ? 1 : 2,
+        })
+      );
+      back13Geo.center();
 
-    // --- ACT 1 & 2 ASSEMBLY: SUTANNN13 + Sculpted 3D GitHub Coin + Ember Rail ---
-    const act12Main = new THREE.Group();
-    const act12Refl = enableReflection ? new THREE.Group() : null;
-    mainStage.add(act12Main);
-    if (act12Refl) reflectStage.add(act12Refl);
-
-    const wordmark3D = buildWord3D(WORDMARK, 0.82, 0.22, 0.026, 0.016, 0.075, ACCENT_FROM);
-    const coinGap = 0.42;
-    const pairShiftX = -(COIN_R + coinGap * 0.5);
-    wordmark3D.containerMain.position.x = pairShiftX;
-    act12Main.add(wordmark3D.containerMain);
-    if (wordmark3D.containerRefl && act12Refl) {
-      wordmark3D.containerRefl.position.x = pairShiftX;
-      act12Refl.add(wordmark3D.containerRefl);
-    }
-
-    const wordLeftX = pairShiftX - wordmark3D.totalWidth / 2;
-    const wordRightX = pairShiftX + wordmark3D.totalWidth / 2;
-    const coinStartX = wordLeftX + COIN_R * 0.4;
-    const coinEndX = wordRightX + coinGap + COIN_R;
-    const rollDist = coinEndX - coinStartX;
-    const exactTurns = Math.max(2, Math.round(rollDist / (2 * Math.PI * COIN_R)));
-    const rollRadians = -exactTurns * Math.PI * 2;
-
-    const buildCoin = (mats: ReturnType<typeof makeMaterials>) => {
-      const travel = new THREE.Group();
-      const bounce = new THREE.Group();
-      const roll = new THREE.Group();
-      const flip = new THREE.Group();
-      travel.add(bounce);
-      bounce.add(roll);
-      roll.add(flip);
-
-      flip.add(new THREE.Mesh(coinDiscGeo, mats.coinBody));
-      flip.add(new THREE.Mesh(coinRimGeo, mats.coinRim));
-
-      const frontInner = new THREE.Mesh(coinInnerRingGeo, mats.darkMetallicSide);
-      frontInner.position.z = COIN_THICK / 2 + 0.002;
-      flip.add(frontInner);
-
-      const backInner = new THREE.Mesh(coinInnerRingGeo, mats.coinRim);
-      backInner.position.z = -COIN_THICK / 2 - 0.002;
-      flip.add(backInner);
-
-      const octoMesh = new THREE.Mesh(octoGeo, mats.chromeSilver);
-      const octoScale = 0.0225;
-      octoMesh.scale.set(octoScale, octoScale, octoScale);
-      octoMesh.rotation.x = Math.PI;
-      octoMesh.position.z = COIN_THICK / 2 + 0.015;
-      flip.add(octoMesh);
-
-      const backBadge = new THREE.Mesh(back13Geo, mats.coinRim);
-      backBadge.rotation.y = Math.PI;
-      backBadge.position.z = -COIN_THICK / 2 - 0.014;
-      flip.add(backBadge);
-
-      return { travel, bounce, roll, flip };
-    };
-
-    const coinMain = buildCoin(matsMain);
-    act12Main.add(coinMain.travel);
-    const coinRefl = enableReflection && matsRefl && act12Refl ? buildCoin(matsRefl) : null;
-    if (coinRefl && act12Refl) act12Refl.add(coinRefl.travel);
-
-    const railLen = coinEndX + COIN_R - (wordLeftX - 0.08);
-    const railGeo = trackGeo(new THREE.BoxGeometry(railLen, 0.012, 0.036));
-    railGeo.translate(railLen / 2, 0.006, 0);
-    const railMesh = new THREE.Mesh(railGeo, matsMain.emberRail);
-    railMesh.position.set(wordLeftX - 0.08, 0.001, 0.24);
-    railMesh.scale.x = 0.0001;
-    act12Main.add(railMesh);
-
-    // --- ACT 3 & 4 ASSEMBLY: Monumental 3D WELCOME + Sculpted Obsidian-Ember Portal Ring ---
-    const act3Main = new THREE.Group();
-    const act3Refl = enableReflection ? new THREE.Group() : null;
-    act3Main.visible = false;
-    if (act3Refl) act3Refl.visible = false;
-    mainStage.add(act3Main);
-    if (act3Refl) reflectStage.add(act3Refl);
-
-    const welcome3D = buildWord3D(WELCOME_WORD, 0.96, 0.34, 0.036, 0.022, 0.09, -1);
-    act3Main.add(welcome3D.containerMain);
-    if (welcome3D.containerRefl && act3Refl) act3Refl.add(welcome3D.containerRefl);
-
-    const archGeo = trackGeo(new THREE.TorusGeometry(2.35, 0.068, 16, 56));
-    const archAccentGeo = trackGeo(new THREE.TorusGeometry(2.35, 0.075, 14, 36, Math.PI * 0.48));
-
-    const archGroupMain = new THREE.Group();
-    archGroupMain.position.set(0, 0.62, -1.35);
-    archGroupMain.add(new THREE.Mesh(archGeo, matsMain.darkArch), new THREE.Mesh(archAccentGeo, matsMain.coinRim));
-    act3Main.add(archGroupMain);
-
-    let archGroupRefl: THREE.Group | null = null;
-    if (enableReflection && matsRefl && act3Refl) {
-      archGroupRefl = new THREE.Group();
-      archGroupRefl.position.set(0, 0.62, -1.35);
-      archGroupRefl.add(new THREE.Mesh(archGeo, matsRefl.darkArch), new THREE.Mesh(archAccentGeo, matsRefl.coinRim));
-      act3Refl.add(archGroupRefl);
-    }
-
-    // --- Synchronized Animation State Proxies ---
-    const camState = {
-      x: coinStartX * 0.45,
-      y: 1.52,
-      z: 6.35,
-      lookX: coinStartX * 0.4,
-      lookY: 0.7,
-      lookZ: 0,
-      fov: 38,
-    };
-
-    const coinState = {
-      x: coinStartX,
-      y: 4.2,
-      sx: 0.9,
-      sy: 1.12,
-      rollZ: 0.2,
-      flipY: 0,
-    };
-
-    const archState = {
-      scale: 0.8,
-      rotX: 0.36,
-      rotY: -0.45,
-      rotZ: 0.2,
-    };
-
-    wordmark3D.rigs.forEach((r) => {
-      r.main.position.y = -1.25;
-      r.main.rotation.x = -0.5;
-      if (r.refl) {
-        r.refl.position.y = -1.25;
-        r.refl.rotation.x = -0.5;
-      }
-    });
-    welcome3D.rigs.forEach((r) => {
-      r.main.position.y = -1.5;
-      r.main.rotation.x = -0.45;
-      if (r.refl) {
-        r.refl.position.y = -1.5;
-        r.refl.rotation.x = -0.45;
-      }
-    });
-
-    gsap.set(captionOneRef.current, { autoAlpha: 0, y: 10 });
-    gsap.set(captionTwoRef.current, { autoAlpha: 0, y: 10 });
-    gsap.set(canvasRef.current, { opacity: 1, scale: 1, y: 0 });
-
-    // Pre-compile shaders while static #050505 backdrop still masks the canvas.
-    act3Main.visible = true;
-    if (act3Refl) act3Refl.visible = true;
-    renderer.compile(scene, camera);
-    act3Main.visible = false;
-    if (act3Refl) act3Refl.visible = false;
-
-    let firstFrameRendered = false;
-
-    // --- 3.78-SECOND SNAPPY CINEMA 4D PORTAL FLY-THROUGH TIMELINE ---
-    const tl = gsap.timeline({
-      paused: true,
-      onComplete: () => {
-        if (skipped) return;
-        stopRenderLoop = true;
-        setShowSkipControl(false);
-        dispatchComplete('portal');
-        lenisRef.current?.start();
-        if (rootRef.current) {
-          rootRef.current.style.visibility = 'hidden';
-        }
-        // Defer WebGL disposal until Hero typography finishes settling so 60fps stays uninterrupted.
-        scheduleDeferredDispose(1200);
-      },
-    });
-    activeTimeline = tl;
-
-    // ACT 1 (0.00s -> 0.55s): 3D Coin Drop + Weighted Bounce
-    tl.to(coinState, { y: COIN_R, duration: 0.52, ease: 'bounce.out' }, 0.02)
-      .to(coinState, { rollZ: 0, duration: 0.36, ease: 'power2.out' }, 0.02)
-      .to(coinState, { sx: 1.14, sy: 0.86, duration: 0.06, ease: 'power2.in' }, 0.17)
-      .to(coinState, { sx: 0.96, sy: 1.04, duration: 0.07, ease: 'power2.out' }, 0.23)
-      .to(coinState, { sx: 1, sy: 1, duration: 0.1, ease: 'power2.out' }, 0.3)
-      .to(
-        camState,
-        { y: 1.32, z: 6.65, lookY: 0.54, duration: 0.54, ease: 'power2.out' },
-        0
+      const COIN_R = 0.45;
+      const COIN_THICK = 0.145;
+      const coinDiscGeo = trackGeo(
+        new THREE.CylinderGeometry(COIN_R - 0.02, COIN_R - 0.02, COIN_THICK, isLowPower ? 32 : 48)
+      );
+      coinDiscGeo.rotateX(Math.PI / 2);
+      const coinRimGeo = trackGeo(
+        new THREE.TorusGeometry(COIN_R - 0.022, 0.044, isLowPower ? 14 : 20, isLowPower ? 40 : 56)
+      );
+      const coinInnerRingGeo = trackGeo(
+        new THREE.TorusGeometry(COIN_R - 0.095, 0.011, 10, isLowPower ? 32 : 44)
       );
 
-    // ACT 2 (0.55s -> 1.75s): Upright Roll + SUTANNN13 Wake + 3D Coin Flip
-    const rollStart = 0.55;
-    const rollDur = 0.74;
+      interface LetterRig {
+        main: THREE.Group;
+        refl: THREE.Group | null;
+        xPos: number;
+        isAccent: boolean;
+      }
 
-    tl.to(
-      coinState,
-      { x: coinEndX, rollZ: rollRadians, duration: rollDur, ease: 'power2.inOut' },
-      rollStart
-    )
-      .to(
-        coinState,
-        { rollZ: rollRadians - 0.1, duration: 0.055, ease: 'power1.out' },
-        rollStart + rollDur - 0.01
-      )
-      .to(
-        coinState,
-        { rollZ: rollRadians, duration: 0.1, ease: 'back.out(2.2)' },
-        rollStart + rollDur + 0.045
-      )
-      .to(
-        camState,
-        {
-          x: 0.15,
-          y: 1.12,
-          z: 7.25,
-          lookX: 0,
-          lookY: 0.48,
-          duration: rollDur + 0.12,
-          ease: 'power2.inOut',
+      const textCurveSegs = isLowPower ? 3 : 5;
+      const textBevelSegs = isLowPower ? 1 : 2;
+
+      const buildWord3D = (
+        word: string,
+        size: number,
+        depth: number,
+        bevelT: number,
+        bevelS: number,
+        letterSpacing: number,
+        accentFromIndex: number
+      ) => {
+        const containerMain = new THREE.Group();
+        const containerRefl = enableReflection ? new THREE.Group() : null;
+        const letterGeos: THREE.BufferGeometry[] = [];
+        const widths: number[] = [];
+        const letterGeoCache = new Map<string, { geo: THREE.BufferGeometry; width: number }>();
+
+        for (let i = 0; i < word.length; i++) {
+          const ch = word[i];
+          let cached = letterGeoCache.get(ch);
+          if (!cached) {
+            const g = trackGeo(
+              new TextGeometry(ch, {
+                font,
+                size,
+                depth,
+                curveSegments: textCurveSegs,
+                bevelEnabled: true,
+                bevelThickness: bevelT,
+                bevelSize: bevelS,
+                bevelSegments: textBevelSegs,
+              })
+            );
+            g.computeBoundingBox();
+            const bb = g.boundingBox!;
+            const w = bb.max.x - bb.min.x;
+            g.translate(-bb.min.x - w / 2, -bb.min.y, -depth / 2);
+            cached = { geo: g, width: w };
+            letterGeoCache.set(ch, cached);
+          }
+          letterGeos.push(cached.geo);
+          widths.push(cached.width);
+        }
+
+        const totalWidth =
+          widths.reduce((acc, w) => acc + w, 0) + letterSpacing * Math.max(0, word.length - 1);
+        let cursorX = -totalWidth / 2;
+        const rigs: LetterRig[] = [];
+
+        for (let i = 0; i < word.length; i++) {
+          const w = widths[i];
+          const centerX = cursorX + w / 2;
+          cursorX += w + letterSpacing;
+
+          const isAccent = accentFromIndex >= 0 && i >= accentFromIndex;
+          const mMain = isAccent
+            ? [matsMain.emberFront, matsMain.emberSide]
+            : [matsMain.whiteFront, matsMain.darkMetallicSide];
+
+          const gMain = new THREE.Group();
+          gMain.position.set(centerX, 0, 0);
+          gMain.add(new THREE.Mesh(letterGeos[i], mMain));
+          containerMain.add(gMain);
+
+          let gRefl: THREE.Group | null = null;
+          if (enableReflection && matsRefl && containerRefl) {
+            const mRefl = isAccent
+              ? [matsRefl.emberFront, matsRefl.emberSide]
+              : [matsRefl.whiteFront, matsRefl.darkMetallicSide];
+            gRefl = new THREE.Group();
+            gRefl.position.set(centerX, 0, 0);
+            gRefl.add(new THREE.Mesh(letterGeos[i], mRefl));
+            containerRefl.add(gRefl);
+          }
+
+          rigs.push({ main: gMain, refl: gRefl, xPos: centerX, isAccent });
+        }
+
+        return { containerMain, containerRefl, rigs, totalWidth };
+      };
+
+      // --- FOREGROUND STAGE (z = 0): SUTANNN13 + Sculpted GitHub Coin + Shader Rail & Shockwave ---
+      const fgMain = new THREE.Group();
+      const fgRefl = enableReflection ? new THREE.Group() : null;
+      mainStage.add(fgMain);
+      if (fgRefl) reflectStage.add(fgRefl);
+
+      const wordmark3D = buildWord3D(WORDMARK, 0.8, 0.22, 0.028, 0.017, 0.078, ACCENT_FROM);
+      const coinGap = 0.42;
+      const pairShiftX = -(COIN_R + coinGap * 0.5);
+      wordmark3D.containerMain.position.x = pairShiftX;
+      fgMain.add(wordmark3D.containerMain);
+      if (wordmark3D.containerRefl && fgRefl) {
+        wordmark3D.containerRefl.position.x = pairShiftX;
+        fgRefl.add(wordmark3D.containerRefl);
+      }
+
+      const wordLeftX = pairShiftX - wordmark3D.totalWidth / 2;
+      const wordRightX = pairShiftX + wordmark3D.totalWidth / 2;
+      const coinStartX = wordLeftX + COIN_R * 0.35;
+      const coinEndX = wordRightX + coinGap + COIN_R;
+      const rollDist = coinEndX - coinStartX;
+
+      const buildCoin = (mats: ReturnType<typeof makeMaterials>) => {
+        const travel = new THREE.Group();
+        const bounce = new THREE.Group();
+        const roll = new THREE.Group();
+        const flip = new THREE.Group();
+        const coreGroup = new THREE.Group();
+        travel.add(bounce);
+        bounce.add(roll);
+        roll.add(flip);
+        flip.add(coreGroup);
+
+        const rimMesh = new THREE.Mesh(coinRimGeo, mats.coinRim);
+        flip.add(rimMesh);
+
+        coreGroup.add(new THREE.Mesh(coinDiscGeo, mats.coinBody));
+
+        const frontInner = new THREE.Mesh(coinInnerRingGeo, mats.darkMetallicSide);
+        frontInner.position.z = COIN_THICK / 2 + 0.002;
+        coreGroup.add(frontInner);
+
+        const backInner = new THREE.Mesh(coinInnerRingGeo, mats.coinRim);
+        backInner.position.z = -COIN_THICK / 2 - 0.002;
+        coreGroup.add(backInner);
+
+        const octoMesh = new THREE.Mesh(octoGeo, mats.chromeSilver);
+        const octoScale = 0.022;
+        octoMesh.scale.set(octoScale, octoScale, octoScale);
+        octoMesh.rotation.x = Math.PI;
+        octoMesh.position.z = COIN_THICK / 2 + 0.015;
+        coreGroup.add(octoMesh);
+
+        const backBadge = new THREE.Mesh(back13Geo, mats.coinRim);
+        backBadge.rotation.y = Math.PI;
+        backBadge.position.z = -COIN_THICK / 2 - 0.014;
+        coreGroup.add(backBadge);
+
+        return { travel, bounce, roll, flip, coreGroup, rimMesh };
+      };
+
+      const coinMain = buildCoin(matsMain);
+      mainStage.add(coinMain.travel);
+      const coinRefl = enableReflection && matsRefl ? buildCoin(matsRefl) : null;
+      if (coinRefl) reflectStage.add(coinRefl.travel);
+
+      const COIN_LANE_Z = 0.28;
+
+      // Floor contact shadow + ember glow coupled dynamically to coin height
+      const contactGeo = trackGeo(new THREE.PlaneGeometry(1.75, 1.75));
+      const contactMat = trackMat(createContactGlowMaterial());
+      const contactMesh = new THREE.Mesh(contactGeo, contactMat);
+      contactMesh.rotation.x = -Math.PI / 2;
+      contactMesh.position.set(coinStartX, 0.003, COIN_LANE_Z);
+      contactMesh.renderOrder = 2;
+      scene.add(contactMesh);
+
+      // Impact shockwave ring triggered at coin strike
+      const shockGeo = trackGeo(new THREE.PlaneGeometry(5.2, 5.2));
+      const shockMat = trackMat(createShockwaveMaterial());
+      const shockMesh = new THREE.Mesh(shockGeo, shockMat);
+      shockMesh.rotation.x = -Math.PI / 2;
+      shockMesh.position.set(coinStartX, 0.004, COIN_LANE_Z);
+      shockMesh.renderOrder = 3;
+      scene.add(shockMesh);
+
+      // Molten ember energy groove traced beneath the rolling coin
+      const railLen = coinEndX + COIN_R - (wordLeftX - 0.12);
+      const railGeo = trackGeo(new THREE.PlaneGeometry(railLen, 0.18));
+      const railMat = trackMat(createEmberRailMaterial());
+      const railMesh = new THREE.Mesh(railGeo, railMat);
+      railMesh.rotation.x = -Math.PI / 2;
+      railMesh.position.set(wordLeftX - 0.12 + railLen / 2, 0.005, COIN_LANE_Z);
+      railMesh.renderOrder = 4;
+      scene.add(railMesh);
+
+      // --- DEPTH STAGE (z = -4.55 WELCOME framed in front of z = -5.65 Portal Ring) ---
+      const WELCOME_Z = -4.55;
+      const PORTAL_Z = -5.65;
+      const PORTAL_Y = 0.66;
+      const PORTAL_RADIUS = 2.45;
+      const COIN_TO_PORTAL_SCALE = COIN_R / PORTAL_RADIUS; // ~0.1837 -> exact geometric match at handoff
+
+      const archGeo = trackGeo(
+        new THREE.TorusGeometry(PORTAL_RADIUS, 0.068, isLowPower ? 16 : 24, isLowPower ? 56 : 80)
+      );
+      const archEmberArcGeo = trackGeo(
+        new THREE.TorusGeometry(
+          PORTAL_RADIUS,
+          0.077,
+          isLowPower ? 14 : 20,
+          isLowPower ? 40 : 60,
+          Math.PI * 0.58
+        )
+      );
+      const archChromeArcGeo = trackGeo(
+        new THREE.TorusGeometry(
+          PORTAL_RADIUS,
+          0.072,
+          isLowPower ? 12 : 16,
+          isLowPower ? 28 : 42,
+          Math.PI * 0.28
+        )
+      );
+      const archInnerHairGeo = trackGeo(
+        new THREE.TorusGeometry(PORTAL_RADIUS - 0.24, 0.017, 10, isLowPower ? 56 : 80)
+      );
+
+      const buildPortalRig = (mats: ReturnType<typeof makeMaterials>) => {
+        const root = new THREE.Group();
+        root.position.set(0, PORTAL_Y, PORTAL_Z);
+        root.visible = false;
+
+        const outerGroup = new THREE.Group();
+        outerGroup.add(new THREE.Mesh(archGeo, mats.darkArch));
+        outerGroup.add(new THREE.Mesh(archEmberArcGeo, mats.coinRim));
+
+        const chromeArc = new THREE.Mesh(archChromeArcGeo, mats.chromeSilver);
+        chromeArc.rotation.z = Math.PI * 1.1;
+        outerGroup.add(chromeArc);
+
+        const innerRing = new THREE.Mesh(archInnerHairGeo, mats.calibrationRing);
+        root.add(outerGroup, innerRing);
+        return { root, outerGroup, innerRing };
+      };
+
+      const portalMain = buildPortalRig(matsMain);
+      mainStage.add(portalMain.root);
+      const portalRefl = enableReflection && matsRefl ? buildPortalRig(matsRefl) : null;
+      if (portalRefl) reflectStage.add(portalRefl.root);
+
+      // Monumental 3D WELCOME recessed at z = -4.55, rising as the portal opens behind it
+      const welcome3D = buildWord3D(WELCOME_WORD, 0.96, 0.36, 0.038, 0.024, 0.092, -1);
+      welcome3D.containerMain.position.set(0, 0, WELCOME_Z);
+      welcome3D.containerMain.visible = false;
+      mainStage.add(welcome3D.containerMain);
+      if (welcome3D.containerRefl) {
+        welcome3D.containerRefl.position.set(0, 0, WELCOME_Z);
+        welcome3D.containerRefl.visible = false;
+        reflectStage.add(welcome3D.containerRefl);
+      }
+
+      // Volumetric Ember Portal Halo behind the Portal Ring (matches Hero's radial ember palette)
+      const haloGeo = trackGeo(new THREE.PlaneGeometry(13.2, 13.2));
+      const haloMat = trackMat(createPortalHaloMaterial());
+      const haloMesh = new THREE.Mesh(haloGeo, haloMat);
+      haloMesh.position.set(0, PORTAL_Y, PORTAL_Z - 0.65);
+      haloMesh.renderOrder = 5;
+      scene.add(haloMesh);
+
+      // Atmospheric ember & silver dust motes with forward warp-stretch uniform
+      const particles = createEmberParticles(isLowPower ? 75 : 155);
+      trackGeo(particles.geometry);
+      trackMat(particles.material);
+      particles.material.uniforms.uPixelRatio.value = pixelRatio;
+      particles.points.renderOrder = 6;
+      scene.add(particles.points);
+
+      // --- CONTINUOUS ONE-TAKE SPLINE CAMERA & COIN ARC CURVES ---
+      const camPosCurve = new THREE.CatmullRomCurve3(
+        [
+          new THREE.Vector3(coinStartX + 1.05, 1.38, 5.15), // 0.00: Balanced 3/4 framing of coin strike + shockwave
+          new THREE.Vector3(-0.22, 1.15, 7.65), // 0.22: Sweeping low along SUTANNN13
+          new THREE.Vector3(0.18, 1.18, 7.95), // 0.42: Full SUTANNN13 + Coin framed with generous desktop & mobile margins
+          new THREE.Vector3(0.42, 1.38, 4.95), // 0.58: Banking crane dive following coin arc
+          new THREE.Vector3(0.0, 0.96, 2.25), // 0.75: Full obsidian-ember Portal Ring framing WELCOME dead-center
+          new THREE.Vector3(0.0, 0.72, -2.65), // 0.89: Accelerating through WELCOME into expanding aperture
+          new THREE.Vector3(0.0, 0.58, -6.95), // 1.00: Plunging past Portal Ring into Hero light
+        ],
+        false,
+        'centripetal'
+      );
+
+      const camLookCurve = new THREE.CatmullRomCurve3(
+        [
+          new THREE.Vector3(coinStartX + 0.55, 0.58, 0.18),
+          new THREE.Vector3(-0.08, 0.52, 0.06),
+          new THREE.Vector3(0.0, 0.55, -0.15),
+          new THREE.Vector3(0.04, 0.72, PORTAL_Z * 0.65),
+          new THREE.Vector3(0.0, 0.66, PORTAL_Z),
+          new THREE.Vector3(0.0, 0.6, PORTAL_Z - 1.8),
+          new THREE.Vector3(0.0, 0.56, PORTAL_Z - 5.2),
+        ],
+        false,
+        'centripetal'
+      );
+
+      // Smooth parabolic 3D flight path from coin landing spot straight into Portal center
+      const coinArcCurve = new THREE.QuadraticBezierCurve3(
+        new THREE.Vector3(coinEndX, COIN_R, 0),
+        new THREE.Vector3(coinEndX * 0.34, 2.48, PORTAL_Z * 0.48),
+        new THREE.Vector3(0, PORTAL_Y, PORTAL_Z)
+      );
+
+      // Initial hidden / recessed transforms
+      wordmark3D.rigs.forEach((r) => {
+        r.main.position.y = -1.28;
+        r.main.rotation.set(-0.46, 0, -0.06);
+        if (r.refl) {
+          r.refl.position.y = -1.28;
+          r.refl.rotation.set(-0.46, 0, -0.06);
+        }
+      });
+      welcome3D.rigs.forEach((r) => {
+        r.main.position.y = -1.48;
+        r.main.rotation.set(-0.38, 0, 0);
+        if (r.refl) {
+          r.refl.position.y = -1.48;
+          r.refl.rotation.set(-0.38, 0, 0);
+        }
+      });
+
+      gsap.set(captionOneRef.current, { autoAlpha: 0, y: 10 });
+      gsap.set(captionTwoRef.current, { autoAlpha: 0, y: 10 });
+      gsap.set(canvasRef.current, { opacity: 1, scale: 1, y: 0 });
+      if (irisRingRef.current) {
+        gsap.set(irisRingRef.current, { opacity: 0, scale: 0.08, force3D: true });
+      }
+      if (emberVeilRef.current) {
+        gsap.set(emberVeilRef.current, { opacity: 0, scale: 0.72, force3D: true });
+      }
+
+      // Pre-compile all shaders while static #050505 backdrop masks the canvas
+      portalMain.root.visible = true;
+      if (portalRefl) portalRefl.root.visible = true;
+      welcome3D.containerMain.visible = true;
+      if (welcome3D.containerRefl) welcome3D.containerRefl.visible = true;
+      renderer.compile(scene, camera);
+      portalMain.root.visible = false;
+      if (portalRefl) portalRefl.root.visible = false;
+      welcome3D.containerMain.visible = false;
+      if (welcome3D.containerRefl) welcome3D.containerRefl.visible = false;
+
+      // Synchronized Animation State Proxies
+      const camCtrl = {
+        u: 0,
+        fov: 38,
+        zScaleBlend: 0,
+        breathWeight: 1,
+      };
+
+      const coinState = {
+        mode: 0, // 0 = floor kinematics, 1 = 3D flight arc to portal
+        x: coinStartX,
+        y: 4.35,
+        z: COIN_LANE_Z,
+        arcT: 0,
+        sx: 0.9,
+        sy: 1.12,
+        tiltZ: 0.16,
+        pitchX: 0,
+        flipY: 0,
+        coreScale: 1,
+        rimScale: 1,
+        visible: 1,
+      };
+
+      const portalState = {
+        scale: COIN_TO_PORTAL_SCALE,
+        rotX: 0.24,
+        rotY: -0.28,
+        rotZ: 0.15,
+        innerRotZ: 0,
+        haloIntensity: 0,
+        coreBloom: 0,
+        floorSpill: 0,
+      };
+
+      const fxState = {
+        shockProgress: 0,
+        shockIntensity: 0,
+        railProgress: 0,
+        railFade: 0,
+        particleOpacity: 0,
+        particleWarp: 0,
+      };
+
+      const irisState = {
+        progress: 0, // 0 = closed WebGL frame, 1 = full center-out circular portal open into Hero
+      };
+
+      const applyCanvasIrisMask = (p: number) => {
+        const el = canvasRef.current;
+        if (!el) return;
+        if (p <= 0.002) {
+          el.style.maskImage = 'none';
+          el.style.webkitMaskImage = 'none';
+          return;
+        }
+        const inner = (p * 128).toFixed(2);
+        const mid = Math.min(155, p * 128 + 11).toFixed(2);
+        const outer = Math.min(168, p * 128 + 25).toFixed(2);
+        const mask = `radial-gradient(circle at 50% 50%, transparent ${inner}%, rgba(0,0,0,0.45) ${mid}%, #000 ${outer}%)`;
+        el.style.maskImage = mask;
+        el.style.webkitMaskImage = mask;
+      };
+
+      // Subtle pointer parallax on fine-pointer desktop only
+      const pointerTarget = { x: 0, y: 0 };
+      const pointerSmooth = { x: 0, y: 0 };
+      const allowPointerParallax =
+        typeof window !== 'undefined' &&
+        window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+
+      const onPointerMove = (e: PointerEvent) => {
+        if (!allowPointerParallax) return;
+        pointerTarget.x = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
+        pointerTarget.y = (e.clientY / Math.max(1, window.innerHeight)) * 2 - 1;
+      };
+      if (allowPointerParallax) {
+        window.addEventListener('pointermove', onPointerMove, { passive: true });
+      }
+
+      let firstFrameRendered = false;
+
+      // --- 8.00-SECOND ONE-TAKE KINETIC FORGE + DIRECTIONAL HERO PORTAL IRIS TIMELINE ---
+      const tl = gsap.timeline({
+        paused: true,
+        onComplete: () => {
+          if (skipped) return;
+          stopRenderLoop = true;
+          clearPauseKeepAlive();
+          setShowControls(false);
+          setIsPaused(false);
+          dispatchComplete('portal');
+          lenisRef.current?.start();
+          if (rootRef.current) {
+            rootRef.current.style.visibility = 'hidden';
+          }
+          scheduleDeferredDispose(1200);
         },
+      });
+      activeTimeline = tl;
+
+      // PHASE 1 (0.00s -> 1.15s): Weighted Coin Drop + Floor Impact Shockwave + Settle
+      tl.to(fxState, { particleOpacity: 0.85, duration: 0.9, ease: 'power2.out' }, 0.06)
+        .to(coinState, { y: COIN_R, duration: 0.98, ease: 'bounce.out' }, 0.04)
+        .to(coinState, { tiltZ: 0, duration: 0.65, ease: 'power2.out' }, 0.04)
+        .to(coinState, { sx: 1.16, sy: 0.84, duration: 0.08, ease: 'power2.in' }, 0.34)
+        .to(coinState, { sx: 0.95, sy: 1.05, duration: 0.11, ease: 'power2.out' }, 0.42)
+        .to(coinState, { sx: 1, sy: 1, duration: 0.15, ease: 'power2.out' }, 0.53)
+        // Impact shockwave bursts cleanly on first obsidian strike
+        .set(fxState, { shockProgress: 0, shockIntensity: 1.5 }, 0.38)
+        .to(fxState, { shockProgress: 1, duration: 1.25, ease: 'power3.out' }, 0.38)
+        .to(fxState, { shockIntensity: 0, duration: 1.15, ease: 'power2.out' }, 0.46)
+        // Continuous camera spline segment 1
+        .to(camCtrl, { u: 0.14, duration: 1.15, ease: 'power2.out' }, 0);
+
+      // PHASE 2 (1.15s -> 3.50s): True-Kinematics Roll + Organic SUTANNN13 Wave + Heroic Coin Showcase
+      const rollStart = 1.15;
+      const rollDur = 1.65;
+
+      tl.to(
+        coinState,
+        { x: coinEndX, duration: rollDur, ease: 'power2.inOut' },
         rollStart
       )
-      .to(railMesh.scale, { x: 1, duration: rollDur, ease: 'power2.inOut' }, rollStart)
-      .to(
-        emberLight.position,
-        { x: coinEndX + 0.4, y: 0.9, z: 1.5, duration: rollDur, ease: 'power2.inOut' },
-        rollStart
-      );
+        // Glide coin smoothly back to z=0 once clear of 13 so it lands coplanar beside SUTANNN13
+        .to(
+          coinState,
+          { z: 0, duration: 0.38, ease: 'power2.out' },
+          rollStart + rollDur - 0.28
+        )
+        .to(
+          fxState,
+          { railFade: 1, duration: 0.22, ease: 'power2.out' },
+          rollStart
+        )
+        .to(
+          fxState,
+          { railProgress: 1, duration: rollDur, ease: 'power2.inOut' },
+          rollStart
+        )
+        .to(
+          camCtrl,
+          { u: 0.42, duration: rollDur + 0.32, ease: 'sine.inOut' },
+          rollStart
+        )
+        .to(
+          emberLight.position,
+          { x: coinEndX + 0.4, y: 0.94, z: 1.4, duration: rollDur, ease: 'power2.inOut' },
+          rollStart
+        )
+        // Leisurely 360-degree heroic glint spin + identity caption so full wordmark breathes
+        .to(
+          coinState,
+          { flipY: Math.PI * 2, duration: 0.68, ease: 'power2.inOut' },
+          rollStart + rollDur - 0.06
+        )
+        .to(
+          captionOneRef.current,
+          { autoAlpha: 1, y: 0, duration: 0.44, ease: 'power3.out' },
+          rollStart + rollDur - 0.16
+        );
 
-    wordmark3D.rigs.forEach((rig) => {
-      const worldX = rig.xPos + pairShiftX;
-      const ratio = Math.min(0.92, Math.max(0, (worldX - coinStartX) / Math.max(0.1, rollDist)));
-      const tAt = rollStart + 0.06 + ratio * (rollDur - 0.14);
-      const posTargets = rig.refl ? [rig.main.position, rig.refl.position] : [rig.main.position];
-      const rotTargets = rig.refl ? [rig.main.rotation, rig.refl.rotation] : [rig.main.rotation];
-      tl.to(posTargets, { y: 0, duration: 0.34, ease: 'back.out(1.22)' }, tAt).to(
-        rotTargets,
-        { x: 0, duration: 0.32, ease: 'power3.out' },
-        tAt
-      );
-    });
+      wordmark3D.rigs.forEach((rig) => {
+        const worldX = rig.xPos + pairShiftX;
+        const ratio = Math.min(0.94, Math.max(0, (worldX - coinStartX) / Math.max(0.1, rollDist)));
+        const tAt = rollStart + 0.08 + ratio * (rollDur - 0.22);
+        const posTargets = rig.refl ? [rig.main.position, rig.refl.position] : [rig.main.position];
+        const rotTargets = rig.refl ? [rig.main.rotation, rig.refl.rotation] : [rig.main.rotation];
+        tl.to(posTargets, { y: 0, duration: 0.62, ease: 'back.out(1.26)' }, tAt).to(
+          rotTargets,
+          { x: 0, z: 0, duration: 0.56, ease: 'power3.out' },
+          tAt
+        );
+      });
 
-    tl.to(
-      coinState,
-      { flipY: Math.PI * 2, duration: 0.36, ease: 'power2.inOut' },
-      rollStart + rollDur + 0.08
-    ).to(
-      captionOneRef.current,
-      { autoAlpha: 1, y: 0, duration: 0.28, ease: 'power3.out' },
-      rollStart + rollDur - 0.02
-    );
+      // PHASE 3 (3.55s -> 6.35s): Coin-to-Portal Metamorphosis + Corridor Parting + Monumental WELCOME Hold
+      const launchAt = 3.55;
+      const arcDur = 1.08;
+      const morphAt = launchAt + arcDur - 0.08; // 4.55s: coin reaches exact Portal center
 
-    // ACT 3 (1.85s -> 2.74s): Clean Submerge -> 3D Extruded WELCOME + Portal Ring Alignment
-    const swapAt = 1.85;
-    const act12PosTargets = act12Refl ? [act12Main.position, act12Refl.position] : [act12Main.position];
+      tl.to(captionOneRef.current, { autoAlpha: 0, y: -8, duration: 0.34, ease: 'power2.in' }, launchAt + 0.06)
+        .to(fxState, { railFade: 0, duration: 0.52, ease: 'power2.inOut' }, launchAt + 0.05)
+        // Coin launches onto 3D Bezier arc straight into depth center (zero hard cut)
+        .set(coinState, { mode: 1 }, launchAt)
+        .to(coinState, { arcT: 1, duration: arcDur, ease: 'power2.inOut' }, launchAt)
+        .to(
+          coinState,
+          { flipY: Math.PI * 6, pitchX: 0.28, duration: arcDur, ease: 'power2.inOut' },
+          launchAt
+        )
+        // Camera cranes continuously along the spline following the coin into the depth chamber
+        .to(camCtrl, { u: 0.72, duration: 1.65, ease: 'power2.inOut' }, launchAt - 0.05)
+        // Slow-glide cinematic showcase so WELCOME + rotating portal ring breathe cleanly
+        .to(camCtrl, { u: 0.78, duration: 1.2, ease: 'sine.inOut' }, launchAt + 1.6)
+        .to(
+          emberLight.position,
+          { x: 0, y: 1.05, z: PORTAL_Z + 1.4, duration: 1.2, ease: 'power2.inOut' },
+          launchAt
+        );
 
-    tl.to(captionOneRef.current, { autoAlpha: 0, y: -8, duration: 0.18, ease: 'power2.in' }, swapAt)
-      .to(act12PosTargets, { y: -1.45, duration: 0.22, ease: 'power3.in' }, swapAt)
-      .to(railMesh.scale, { x: 0.0001, duration: 0.18, ease: 'power2.in' }, swapAt)
-      .call(
+      // Foreground SUTANNN13 parts left & right around the advancing lens, then tucks beneath the obsidian seam
+      wordmark3D.rigs.forEach((rig, idx) => {
+        const worldX = rig.xPos + pairShiftX;
+        const side = worldX < 0 ? -1 : 1;
+        const distFromMid = Math.abs(worldX);
+        const tPart = launchAt + 0.12 + Math.min(0.28, idx * 0.024);
+        const posTargets = rig.refl ? [rig.main.position, rig.refl.position] : [rig.main.position];
+        const rotTargets = rig.refl ? [rig.main.rotation, rig.refl.rotation] : [rig.main.rotation];
+        tl.to(
+          posTargets,
+          {
+            x: rig.xPos + side * (3.25 + distFromMid * 0.58),
+            y: -1.18,
+            z: 0.75,
+            duration: 0.96,
+            ease: 'power2.in',
+          },
+          tPart
+        ).to(
+          rotTargets,
+          { y: side * 0.45, x: 0.18, duration: 0.88, ease: 'power2.in' },
+          tPart
+        );
+      });
+
+      tl.call(
         () => {
-          act12Main.visible = false;
-          if (act12Refl) act12Refl.visible = false;
-          act3Main.visible = true;
-          if (act3Refl) act3Refl.visible = true;
+          fgMain.visible = false;
+          if (fgRefl) fgRefl.visible = false;
         },
         [],
-        swapAt + 0.23
+        launchAt + 1.38
       );
 
-    const welcomeStart = swapAt + 0.24; // 2.09s
-    welcome3D.rigs.forEach((rig, idx) => {
-      const tAt = welcomeStart + idx * 0.028;
-      const posTargets = rig.refl ? [rig.main.position, rig.refl.position] : [rig.main.position];
-      const rotTargets = rig.refl ? [rig.main.rotation, rig.refl.rotation] : [rig.main.rotation];
-      tl.to(posTargets, { y: 0, duration: 0.4, ease: 'expo.out' }, tAt).to(
-        rotTargets,
-        { x: 0, duration: 0.38, ease: 'expo.out' },
-        tAt
-      );
-    });
-
-    // Sweep camera into exact Z-axis center alignment with WELCOME & the obsidian-ember portal ring.
-    tl.to(
-      camState,
-      { x: -1.85, y: 1.56, z: 6.85, lookX: 0, lookY: 0.56, duration: 0.34, ease: 'power3.out' },
-      swapAt + 0.1
-    )
-      .to(
-        camState,
-        { x: 0, y: 0.78, z: 5.75, lookX: 0, lookY: 0.54, duration: 0.46, ease: 'sine.inOut' },
-        welcomeStart + 0.2
-      )
-      .to(
-        archState,
-        { scale: 1.02, rotX: 0.08, rotY: 0.08, rotZ: 0.85, duration: 0.66, ease: 'power2.out' },
-        welcomeStart
-      )
-      .set(emberLight.position, { x: -4.0, y: 1.35, z: 1.65 }, welcomeStart)
-      .to(
-        emberLight.position,
-        { x: 3.8, y: 1.15, z: 1.85, duration: 0.64, ease: 'sine.inOut' },
-        welcomeStart + 0.02
-      )
-      .to(
-        captionTwoRef.current,
-        { autoAlpha: 1, y: 0, duration: 0.26, ease: 'power3.out' },
-        welcomeStart + 0.18
-      );
-
-    // ACT 4 (2.74s -> 3.78s): Continuous Z-Axis Portal Fly-Through into Hero Stage
-    // Single-layer dissolve ONLY in the final 0.36s; Hero rises along the same forward Z vector.
-    const exitAt = 2.74;
-    const act3PosTargets = act3Refl ? [act3Main.position, act3Refl.position] : [act3Main.position];
-
-    tl.to(
-      captionTwoRef.current,
-      { autoAlpha: 0, y: 8, duration: 0.2, ease: 'power2.out' },
-      exitAt
-    )
-      .call(
+      // Exact geometric handoff: Coin rim expands seamlessly into the obsidian-ember Portal Aperture
+      tl.call(
         () => {
-          setShowSkipControl(false);
+          portalMain.root.visible = true;
+          if (portalRefl) portalRefl.root.visible = true;
+          welcome3D.containerMain.visible = true;
+          if (welcome3D.containerRefl) welcome3D.containerRefl.visible = true;
         },
         [],
-        exitAt
+        morphAt
       )
-      // Camera accelerates forward straight through WELCOME & the obsidian-ember arch ring.
-      .to(
-        camState,
-        {
-          x: 0,
-          y: 0.56,
-          z: -0.65,
-          lookX: 0,
-          lookY: 0.54,
-          lookZ: -4.5,
-          fov: 62,
-          duration: 0.86,
-          ease: 'power3.in',
-        },
-        exitAt
-      )
-      // Portal ring expands outward around the lens like a physical aperture.
-      .to(
-        archState,
-        {
-          scale: 2.35,
-          rotX: 0,
-          rotY: 0,
-          rotZ: 1.35,
-          duration: 0.82,
-          ease: 'power3.in',
-        },
-        exitAt + 0.06
-      )
-      .to(
-        act3PosTargets,
-        { y: 0.06, duration: 0.72, ease: 'power2.in' },
-        exitAt + 0.04
-      )
-      // Warm ember specular bloom inside the portal bevels primes the eye for Hero's ember gradient.
-      .to(
-        emberLight,
-        { intensity: 22, duration: 0.44, ease: 'sine.out' },
-        exitAt + 0.08
-      )
-      .to(
-        emberLight.position,
-        { x: 0, y: 0.8, z: -0.8, duration: 0.54, ease: 'power2.inOut' },
-        exitAt + 0.06
-      )
-      // Signal Hero stage to arrive forward along the same Z vector right before the single-layer dissolve.
-      .call(
+        .to(coinState, { coreScale: 0.001, rimScale: 1.42, duration: 0.24, ease: 'power2.in' }, morphAt)
+        .set(coinState, { visible: 0 }, morphAt + 0.22)
+        .to(
+          portalState,
+          {
+            scale: 1.0,
+            rotX: 0.04,
+            rotY: 0.04,
+            rotZ: 0.92,
+            innerRotZ: -0.82,
+            haloIntensity: 0.88,
+            floorSpill: 0.86,
+            duration: 1.2,
+            ease: 'expo.out',
+          },
+          morphAt
+        )
+        // Continuous slow counter-rotation during the WELCOME showcase hold
+        .to(
+          portalState,
+          {
+            rotZ: 1.18,
+            innerRotZ: -1.12,
+            duration: 0.75,
+            ease: 'sine.inOut',
+          },
+          morphAt + 1.15
+        )
+        // Specular ember light sweep across WELCOME bevels
+        .set(sweepLight, { intensity: 16 }, morphAt + 0.14)
+        .fromTo(
+          sweepLight.position,
+          { x: -5.2, y: 1.48, z: WELCOME_Z + 1.9 },
+          { x: 5.2, y: 1.15, z: WELCOME_Z + 2.0, duration: 1.32, ease: 'sine.inOut' },
+          morphAt + 0.14
+        )
+        .to(
+          captionTwoRef.current,
+          { autoAlpha: 1, y: 0, duration: 0.42, ease: 'power3.out' },
+          morphAt + 0.34
+        );
+
+      // Center-out monumental wave reveal for WELCOME inside the opening aperture
+      const welcomeMid = (WELCOME_WORD.length - 1) / 2;
+      welcome3D.rigs.forEach((rig, idx) => {
+        const distCenter = Math.abs(idx - welcomeMid);
+        const tAt = morphAt + 0.12 + distCenter * 0.068;
+        const posTargets = rig.refl ? [rig.main.position, rig.refl.position] : [rig.main.position];
+        const rotTargets = rig.refl ? [rig.main.rotation, rig.refl.rotation] : [rig.main.rotation];
+        tl.to(posTargets, { y: 0, duration: 0.82, ease: 'expo.out' }, tAt).to(
+          rotTargets,
+          { x: 0, duration: 0.76, ease: 'expo.out' },
+          tAt
+        );
+      });
+
+      // PHASE 4 (6.35s -> 8.00s): Directional Portal Fly-Through + Expanding Radial Iris into Hero Section
+      const exitAt = 6.35;
+      const handoffAt = 7.36; // Hero rises immediately; TechText begins at 7.36 + 0.42 = 7.78s
+
+      tl.to(captionTwoRef.current, { autoAlpha: 0, y: 8, duration: 0.28, ease: 'power2.out' }, exitAt)
+        .call(
+          () => {
+            setShowControls(false);
+          },
+          [],
+          exitAt
+        )
+        // Camera accelerates straight through WELCOME and the expanding obsidian-ember Portal Ring
+        .to(camCtrl, { u: 1.0, duration: 1.4, ease: 'power3.in' }, exitAt)
+        .to(camCtrl, { fov: 68, zScaleBlend: 1, breathWeight: 0, duration: 1.36, ease: 'power3.in' }, exitAt)
+        .to(
+          portalState,
+          {
+            scale: 3.05,
+            rotX: 0,
+            rotY: 0,
+            rotZ: 1.95,
+            innerRotZ: -1.9,
+            haloIntensity: 1.35,
+            coreBloom: 1.0,
+            floorSpill: 1.3,
+            duration: 1.32,
+            ease: 'power3.in',
+          },
+          exitAt + 0.04
+        )
+        .to(fxState, { particleWarp: 1.0, duration: 1.28, ease: 'power3.in' }, exitAt + 0.05)
+        .to(emberLight, { intensity: 25, duration: 0.72, ease: 'sine.out' }, exitAt + 0.1)
+        .to(
+          emberLight.position,
+          { x: 0, y: 0.78, z: WELCOME_Z + 0.6, duration: 0.84, ease: 'power2.inOut' },
+          exitAt + 0.08
+        );
+
+      // Gentle lateral parting of WELCOME so the lens glides smoothly between the letters into the portal core
+      welcome3D.rigs.forEach((rig) => {
+        const side = rig.xPos < -0.05 ? -1 : rig.xPos > 0.05 ? 1 : 0;
+        const posTargets = rig.refl ? [rig.main.position, rig.refl.position] : [rig.main.position];
+        tl.to(
+          posTargets,
+          {
+            x: rig.xPos + side * 1.18,
+            y: side === 0 ? 0.52 : 0.08,
+            duration: 1.0,
+            ease: 'power3.in',
+          },
+          exitAt + 0.14
+        );
+      });
+
+      // Directional Hero Arrival: center-out circular portal iris + expanding ember light crest
+      tl.call(
         () => {
           dispatchHandoff('portal');
         },
         [],
-        exitAt + 0.62 // 3.36s
+        handoffAt // 7.36s
       )
-      // Single-layer GPU dissolve in the final 0.36s (zero stacked scrim or orange veil haze).
-      .to(
-        canvasRef.current,
-        {
-          opacity: 0,
-          scale: 1.12,
-          duration: 0.36,
-          ease: 'power2.inOut',
-          force3D: true,
-        },
-        exitAt + 0.66 // 3.40s -> 3.76s
-      )
-      // Freeze WebGL render loop the exact instant canvas reaches opacity 0 & unlock scroll.
-      .call(
-        () => {
-          stopRenderLoop = true;
-          if (canvasRef.current) {
-            canvasRef.current.style.visibility = 'hidden';
-          }
-          dispatchComplete('portal');
-          lenisRef.current?.start();
-        },
-        [],
-        exitAt + 1.04 // 3.78s
-      );
+        // Warm radial ember bridge blooms from portal center right as Hero arrives behind it
+        .to(
+          emberVeilRef.current,
+          {
+            opacity: 0.52,
+            scale: 1.15,
+            duration: 0.24,
+            ease: 'power2.out',
+            force3D: true,
+          },
+          handoffAt - 0.14 // 7.22s
+        )
+        .to(
+          emberVeilRef.current,
+          {
+            opacity: 0,
+            scale: 1.85,
+            duration: 0.44,
+            ease: 'power2.inOut',
+            force3D: true,
+          },
+          handoffAt + 0.12 // 7.48s -> 7.92s
+        )
+        // Feathered radial iris opens out of the 3D portal throat, revealing Hero portrait & stage directly inside
+        .to(
+          irisState,
+          {
+            progress: 1,
+            duration: 0.44,
+            ease: 'power3.inOut',
+            onUpdate: () => applyCanvasIrisMask(irisState.progress),
+          },
+          handoffAt // 7.36s -> 7.80s
+        )
+        .to(
+          canvasRef.current,
+          {
+            scale: 1.09,
+            opacity: 0,
+            duration: 0.42,
+            ease: 'power2.inOut',
+            force3D: true,
+          },
+          handoffAt + 0.04 // 7.40s -> 7.82s
+        )
+        // Luminous ember aperture ring rides the opening iris perimeter straight out past the screen edge
+        .to(
+          irisRingRef.current,
+          {
+            opacity: 0.92,
+            scale: 0.65,
+            duration: 0.16,
+            ease: 'power2.out',
+            force3D: true,
+          },
+          handoffAt // 7.36s -> 7.52s
+        )
+        .to(
+          irisRingRef.current,
+          {
+            opacity: 0,
+            scale: 3.1,
+            duration: 0.48,
+            ease: 'power3.out',
+            force3D: true,
+          },
+          handoffAt + 0.16 // 7.52s -> 8.00s
+        )
+        // Stop WebGL right at 7.78s (exact moment Hero TechText wakes up) so GPU stays 100% free for Hero
+        .call(
+          () => {
+            stopRenderLoop = true;
+            if (canvasRef.current) {
+              canvasRef.current.style.visibility = 'hidden';
+            }
+          },
+          [],
+          handoffAt + 0.42 // 7.78s
+        )
+        .call(
+          () => {
+            dispatchComplete('portal');
+            lenisRef.current?.start();
+          },
+          [],
+          8.0 // 8.00s exact completion
+        );
 
-      // --- 60fps Render Loop ---
+      // --- 60FPS DAMPED RENDER LOOP ---
+      const targetPos = new THREE.Vector3();
+      const targetLook = new THREE.Vector3();
+      const smoothPos = camPosCurve.getPoint(0).clone();
+      const smoothLook = camLookCurve.getPoint(0).clone();
+      const prevSmoothPos = smoothPos.clone();
+      const arcPoint = new THREE.Vector3();
+
+      let smoothRoll = 0;
+      let lastTime = performance.now();
+      let elapsed = 0;
       let rafId = 0;
-      const syncAndRender = () => {
+
+      const syncAndRender = (now: number) => {
         if (stopRenderLoop || disposed) return;
-        coinMain.travel.position.x = coinState.x;
-        coinMain.bounce.position.y = coinState.y;
-        coinMain.bounce.scale.set(coinState.sx, coinState.sy, 1);
-        coinMain.roll.rotation.z = coinState.rollZ;
-        coinMain.flip.rotation.y = coinState.flipY;
+
+        const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+        lastTime = now;
+
+        if (paused) {
+          rafId = window.requestAnimationFrame(syncAndRender);
+          return;
+        }
+
+        elapsed += dt;
+
+        // 1. Coin kinematics: floor contact uses true rolling circumference (zero slip); flight uses Bezier arc
+        let coinWorldX = coinState.x;
+        let coinWorldY = coinState.y;
+        let coinWorldZ = coinState.z;
+        let coinRollZ = coinState.tiltZ - (coinState.x - coinStartX) / COIN_R;
+
+        if (coinState.mode > 0.5) {
+          coinArcCurve.getPoint(THREE.MathUtils.clamp(coinState.arcT, 0, 1), arcPoint);
+          coinWorldX = arcPoint.x;
+          coinWorldY = arcPoint.y;
+          coinWorldZ = arcPoint.z;
+          coinRollZ = -rollDist / COIN_R - coinState.arcT * Math.PI * 1.35;
+        }
+
+        const showCoin = coinState.visible > 0.5;
+        coinMain.travel.visible = showCoin;
+        if (showCoin) {
+          coinMain.travel.position.set(coinWorldX, 0, coinWorldZ);
+          coinMain.bounce.position.y = coinWorldY;
+          coinMain.bounce.scale.set(coinState.sx, coinState.sy, 1);
+          coinMain.roll.rotation.set(coinState.pitchX, 0, coinRollZ);
+          coinMain.flip.rotation.y = coinState.flipY;
+          coinMain.coreGroup.scale.setScalar(coinState.coreScale);
+          coinMain.rimMesh.scale.setScalar(coinState.rimScale);
+        }
 
         if (coinRefl) {
-          coinRefl.travel.position.x = coinState.x;
-          coinRefl.bounce.position.y = coinState.y;
-          coinRefl.bounce.scale.set(coinState.sx, coinState.sy, 1);
-          coinRefl.roll.rotation.z = coinState.rollZ;
-          coinRefl.flip.rotation.y = coinState.flipY;
+          coinRefl.travel.visible = showCoin;
+          if (showCoin) {
+            coinRefl.travel.position.set(coinWorldX, 0, coinWorldZ);
+            coinRefl.bounce.position.y = coinWorldY;
+            coinRefl.bounce.scale.set(coinState.sx, coinState.sy, 1);
+            coinRefl.roll.rotation.set(coinState.pitchX, 0, coinRollZ);
+            coinRefl.flip.rotation.y = coinState.flipY;
+            coinRefl.coreGroup.scale.setScalar(coinState.coreScale);
+            coinRefl.rimMesh.scale.setScalar(coinState.rimScale);
+          }
         }
 
-        archGroupMain.scale.setScalar(archState.scale);
-        archGroupMain.rotation.set(archState.rotX, archState.rotY, archState.rotZ);
-        if (archGroupRefl) {
-          archGroupRefl.scale.setScalar(archState.scale);
-          archGroupRefl.rotation.set(archState.rotX, archState.rotY, archState.rotZ);
+        // 2. Dynamic floor contact shadow + ember spill coupled to real-time coin altitude
+        const altitude = Math.max(0, coinWorldY - COIN_R);
+        const contactProximity = showCoin ? Math.exp(-altitude * 1.45) : 0;
+        contactMesh.position.set(coinWorldX, 0.003, coinWorldZ);
+        contactMesh.scale.setScalar(0.82 + altitude * 0.36);
+        contactMat.uniforms.uStrength.value = contactProximity * 0.92;
+        contactMat.uniforms.uEmber.value = contactProximity * 0.72;
+
+        floorMat.uniforms.uEmberPos.value.set(coinWorldX, coinWorldY, coinWorldZ);
+        floorMat.uniforms.uEmberStrength.value = showCoin ? 0.35 + contactProximity * 0.75 : 0.15;
+        floorMat.uniforms.uPortalGlow.value = portalState.floorSpill;
+
+        // 3. Shockwave, ember rail, portal halo, and GPU particles
+        shockMat.uniforms.uProgress.value = fxState.shockProgress;
+        shockMat.uniforms.uIntensity.value = fxState.shockIntensity;
+
+        railMat.uniforms.uProgress.value = fxState.railProgress;
+        railMat.uniforms.uFade.value = fxState.railFade;
+
+        portalMain.root.scale.setScalar(portalState.scale);
+        portalMain.outerGroup.rotation.set(portalState.rotX, portalState.rotY, portalState.rotZ);
+        portalMain.innerRing.rotation.set(portalState.rotX * 0.5, portalState.rotY * 0.5, portalState.innerRotZ);
+        if (portalRefl) {
+          portalRefl.root.scale.setScalar(portalState.scale);
+          portalRefl.outerGroup.rotation.set(portalState.rotX, portalState.rotY, portalState.rotZ);
+          portalRefl.innerRing.rotation.set(portalState.rotX * 0.5, portalState.rotY * 0.5, portalState.innerRotZ);
         }
 
-        const camX = camState.x * Math.min(1.6, 1 + (vpScale - 1) * 0.28);
-        const camY = camState.lookY + (camState.y - camState.lookY) * Math.min(2.1, 1 + (vpScale - 1) * 0.45);
-        camera.position.set(camX, camY, camState.z * vpScale);
-        if (Math.abs(camera.fov - camState.fov) > 0.05) {
-          camera.fov = camState.fov;
+        haloMat.uniforms.uIntensity.value = portalState.haloIntensity;
+        haloMat.uniforms.uCoreBloom.value = portalState.coreBloom;
+        haloMat.uniforms.uTime.value = elapsed;
+
+        particles.material.uniforms.uTime.value = elapsed;
+        particles.material.uniforms.uOpacity.value = fxState.particleOpacity;
+        particles.material.uniforms.uWarp.value = fxState.particleWarp;
+
+        // 4. Continuous One-Take Spline Camera + Damping + Steadicam Banking + Subtle Pointer Depth
+        const uClamped = THREE.MathUtils.clamp(camCtrl.u, 0, 1);
+        camPosCurve.getPoint(uClamped, targetPos);
+        camLookCurve.getPoint(uClamped, targetLook);
+
+        const ptrAlpha = 1 - Math.exp(-5.0 * dt);
+        pointerSmooth.x += (pointerTarget.x - pointerSmooth.x) * ptrAlpha;
+        pointerSmooth.y += (pointerTarget.y - pointerSmooth.y) * ptrAlpha;
+
+        const ptrWeight = camCtrl.breathWeight * (allowPointerParallax ? 1 : 0);
+        const breathX = Math.sin(elapsed * 1.25) * 0.016 * camCtrl.breathWeight;
+        const breathY = Math.cos(elapsed * 0.95) * 0.012 * camCtrl.breathWeight;
+
+        targetPos.x += pointerSmooth.x * 0.16 * ptrWeight + breathX;
+        targetPos.y += -pointerSmooth.y * 0.09 * ptrWeight + breathY;
+
+        if (!firstFrameRendered) {
+          smoothPos.copy(targetPos);
+          smoothLook.copy(targetLook);
+          prevSmoothPos.copy(smoothPos);
+        } else {
+          const posLambda = THREE.MathUtils.lerp(10.5, 18.0, camCtrl.zScaleBlend);
+          const lookLambda = THREE.MathUtils.lerp(12.0, 20.0, camCtrl.zScaleBlend);
+          const posFactor = 1 - Math.exp(-posLambda * dt);
+          const lookFactor = 1 - Math.exp(-lookLambda * dt);
+
+          prevSmoothPos.copy(smoothPos);
+          smoothPos.lerp(targetPos, posFactor);
+          smoothLook.lerp(targetLook, lookFactor);
+        }
+
+        const velX = (smoothPos.x - prevSmoothPos.x) / dt;
+        const targetRoll = THREE.MathUtils.clamp(-velX * 0.016, -0.048, 0.048) * camCtrl.breathWeight;
+        smoothRoll += (targetRoll - smoothRoll) * (1 - Math.exp(-8.0 * dt));
+
+        // Responsive depth scaling relative to lookZ so mobile frames cleanly AND still plunges through the portal
+        const effectiveVpScale = THREE.MathUtils.lerp(vpScale, 1.0, camCtrl.zScaleBlend);
+        const camX = smoothPos.x * Math.min(1.45, 1 + (effectiveVpScale - 1) * 0.24);
+        const camY =
+          smoothLook.y +
+          (smoothPos.y - smoothLook.y) * Math.min(1.9, 1 + (effectiveVpScale - 1) * 0.38);
+        const camZ = smoothLook.z + (smoothPos.z - smoothLook.z) * effectiveVpScale;
+
+        camera.position.set(camX, camY, camZ);
+        camera.up.set(Math.sin(smoothRoll), Math.cos(smoothRoll), 0);
+
+        if (Math.abs(camera.fov - camCtrl.fov) > 0.05) {
+          camera.fov = camCtrl.fov;
           camera.updateProjectionMatrix();
         }
-        camera.lookAt(camState.lookX, camState.lookY, camState.lookZ);
+        camera.lookAt(smoothLook.x, smoothLook.y, smoothLook.z);
 
         renderer.render(scene, camera);
+
         if (!firstFrameRendered) {
           firstFrameRendered = true;
           if (backdropRef.current) {
             backdropRef.current.style.display = 'none';
           }
           window.dispatchEvent(new CustomEvent('preloader:ready'));
-          tl.play(0);
+          // Start timeline on the very next clean frame so shader-compile time never jumps t=0.
+          window.requestAnimationFrame(() => {
+            if (!disposed && !skipped && !paused) {
+              tl.play(0);
+            }
+          });
         }
         rafId = window.requestAnimationFrame(syncAndRender);
       };
-      syncAndRender();
+
+      rafId = window.requestAnimationFrame(syncAndRender);
 
       const onResize = () => {
         const w = window.innerWidth;
         const h = Math.max(1, window.innerHeight);
         vpScale = getViewportScale(w, h);
-        fog.near = 8.2 * vpScale;
-        fog.far = 8.2 * vpScale + 15;
+        fog.near = 9.5 * vpScale;
+        fog.far = 9.5 * vpScale + 18;
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
         renderer.setSize(w, h, false);
@@ -1070,6 +1525,9 @@ export default function Preloader({ onComplete }: PreloaderProps) {
       cleanupScene = () => {
         window.cancelAnimationFrame(rafId);
         window.removeEventListener('resize', onResize);
+        if (allowPointerParallax) {
+          window.removeEventListener('pointermove', onPointerMove);
+        }
         tl.kill();
         geometries.forEach((g) => g.dispose());
         materials.forEach((m) => m.dispose());
@@ -1078,7 +1536,7 @@ export default function Preloader({ onComplete }: PreloaderProps) {
       };
     };
 
-    // Let React commit and paint frame 1 (including the Skip intro button) before WebGL compiles shaders.
+    // Paint frame 1 (including Pause and Skip controls) before WebGL compiles shaders.
     initRafId = window.requestAnimationFrame(() => {
       bootTimerId = window.setTimeout(bootWebGLScene, 0);
     });
@@ -1086,7 +1544,9 @@ export default function Preloader({ onComplete }: PreloaderProps) {
     return () => {
       disposed = true;
       stopRenderLoop = true;
+      clearPauseKeepAlive();
       skipActionRef.current = null;
+      togglePauseRef.current = null;
       window.cancelAnimationFrame(initRafId);
       if (bootTimerId !== undefined) window.clearTimeout(bootTimerId);
       window.removeEventListener('keydown', onKeyDown);
@@ -1105,51 +1565,87 @@ export default function Preloader({ onComplete }: PreloaderProps) {
       ref={rootRef}
       className="preloader-root fixed inset-0 h-[100dvh] z-[9999] pointer-events-none select-none overflow-hidden"
     >
-      {/* Solid #050505 SSR/fallback backdrop; removed on first WebGL frame so Act 4 dissolves straight into Hero */}
       <div ref={backdropRef} aria-hidden="true" className="pointer-events-none absolute inset-0 z-0 bg-[#050505]" />
 
-      {/* Real-time Three.js WebGL Physical 3D Studio Canvas */}
       <canvas
         ref={canvasRef}
         aria-hidden="true"
         className="relative z-10 block h-full w-full will-change-[transform,opacity]"
       />
 
-      {/* Minimal Restraint HUD Captions */}
+      {/* Directional Hero Bridge: radial ember bloom synced to Hero's gradient during portal exit */}
+      <div
+        ref={emberVeilRef}
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-[15] opacity-0 will-change-[transform,opacity]"
+        style={{
+          background:
+            'radial-gradient(52% 52% at 50% 50%, rgba(240,100,13,0.72) 0%, rgba(176,18,5,0.42) 44%, rgba(24,13,8,0) 76%)',
+        }}
+      />
+
+      {/* Directional Portal Iris Ring: rides the opening circular cutout from center into Hero */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 bottom-16 z-20 flex justify-center px-6 sm:bottom-12"
+        className="pointer-events-none absolute inset-0 z-[18] flex items-center justify-center overflow-hidden"
+      >
+        <div
+          ref={irisRingRef}
+          className="h-[68vmin] w-[68vmin] rounded-full border-2 border-[#F0640D] opacity-0 will-change-[transform,opacity]"
+          style={{
+            boxShadow:
+              '0 0 36px rgba(240,100,13,0.58), inset 0 0 28px rgba(255,152,72,0.34)',
+          }}
+        />
+      </div>
+
+      {/* Restrained Identity Captions in Host Grotesk (high-contrast on #050505, clear of mobile controls) */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-24 z-20 flex items-end justify-center px-6 sm:bottom-12"
       >
         <div
           ref={captionOneRef}
           data-pl-caption="one"
-          className="absolute font-mono text-xs tracking-[0.2em] text-white/65 opacity-0 sm:text-sm"
+          className="absolute text-xs font-medium tracking-[0.06em] text-white/85 opacity-0 sm:text-sm"
         >
           <span className="text-[#F0640D]">github.com/</span>
-          <span className="text-white/90">Sutannn13</span>
+          <span className="text-[#F4F4F5]">Sutannn13</span>
         </div>
         <div
           ref={captionTwoRef}
           data-pl-caption="two"
-          className="absolute font-mono text-[11px] uppercase tracking-[0.28em] text-white/60 opacity-0 sm:text-xs"
+          className="absolute text-xs font-medium tracking-[0.08em] text-[#D4D4D8] opacity-0 sm:text-sm"
         >
-          Sutan Arlie Johan / Portfolio 2026
+          Sutan Arlie Johan · Portfolio 2026
         </div>
       </div>
 
-      {/* Minimal Keyboard-Accessible Skip Intro Control */}
-      {showSkipControl && (
-        <button
-          ref={skipBtnRef}
-          type="button"
-          onClick={handleSkipClick}
-          className="pointer-events-auto absolute bottom-5 right-5 z-30 inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-white/15 bg-[#0a0a0c]/80 px-4 text-xs font-medium tracking-[0.04em] text-white/85 backdrop-blur-md transition-colors hover:border-[#F0640D] hover:bg-[#16161A] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F0640D] focus-visible:ring-offset-2 focus-visible:ring-offset-[#050505] sm:bottom-8 sm:right-8 sm:min-h-10"
-        >
-          <span>Skip intro</span>
-          <kbd className="hidden rounded border border-white/20 bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-white/65 sm:inline">
-            Esc
-          </kbd>
-        </button>
+      {/* Keyboard-Accessible Intro Controls: Pause/Resume (>5s motion rule) + Skip Intro */}
+      {showControls && (
+        <div className="pointer-events-auto absolute bottom-5 right-5 z-30 flex items-center gap-2.5 sm:bottom-8 sm:right-8">
+          <button
+            type="button"
+            onClick={handlePauseToggle}
+            aria-pressed={isPaused}
+            aria-label={isPaused ? 'Resume intro animation' : 'Pause intro animation'}
+            className="inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-white/40 bg-[#0a0a0c]/88 px-3.5 text-xs font-medium tracking-[0.03em] text-[#F2F2F4] backdrop-blur-md transition-[background-color,border-color,color,transform] duration-200 hover:border-[#F0640D] hover:bg-[#16161C] hover:text-white active:scale-[0.97] active:bg-[#1F1F26] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F0640D] focus-visible:ring-offset-2 focus-visible:ring-offset-[#050505]"
+          >
+            <span>{isPaused ? 'Resume' : 'Pause'}</span>
+          </button>
+
+          <button
+            ref={skipBtnRef}
+            type="button"
+            onClick={handleSkipClick}
+            className="inline-flex min-h-11 min-w-11 cursor-pointer items-center gap-2 rounded-xl border border-white/40 bg-[#0a0a0c]/88 px-4 text-xs font-medium tracking-[0.03em] text-[#F2F2F4] backdrop-blur-md transition-[background-color,border-color,color,transform] duration-200 hover:border-[#F0640D] hover:bg-[#16161C] hover:text-white active:scale-[0.97] active:bg-[#1F1F26] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F0640D] focus-visible:ring-offset-2 focus-visible:ring-offset-[#050505]"
+          >
+            <span>Skip intro</span>
+            <kbd className="hidden rounded border border-white/35 bg-white/[0.08] px-1.5 py-0.5 text-[11px] font-medium text-[#D4D4D8] sm:inline">
+              Esc
+            </kbd>
+          </button>
+        </div>
       )}
     </div>
   );
