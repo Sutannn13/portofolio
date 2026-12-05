@@ -1,19 +1,15 @@
 import * as THREE from 'three';
 
-/**
- * Custom GLSL shaders for the One-Take Kinetic Forge preloader.
- * All shaders use lean fragment math (no texture lookups, no multi-pass FBOs)
- * to hold 60fps across desktop and mobile WebGL contexts.
- */
+// Lean procedural GLSL shaders (zero texture fetches, zero multi-pass FBOs) for locked 60fps WebGL rendering.
 
 export function createObsidianFloorMaterial(enableReflection: boolean): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: enableReflection,
-    depthWrite: true,
+    depthWrite: !enableReflection,
     uniforms: {
       uEmberPos: { value: new THREE.Vector3(-3.5, 0.5, 0.2) },
       uEmberStrength: { value: 0.55 },
-      uBaseOpacity: { value: enableReflection ? 0.72 : 1.0 },
+      uBaseOpacity: { value: enableReflection ? 0.70 : 1.0 },
       uPortalGlow: { value: 0.0 },
     },
     vertexShader: /* glsl */ `
@@ -32,31 +28,35 @@ export function createObsidianFloorMaterial(enableReflection: boolean): THREE.Sh
       varying vec3 vWorldPos;
 
       void main() {
-        float distFromCenter = length(vWorldPos.xz * vec2(0.72, 0.62));
+        float distFromCenter = length(vWorldPos.xz * vec2(0.70, 0.58));
 
-        // Smooth radial studio pool so the obsidian floor reads like honed dark stone without grazing-angle moire.
-        float studioPool = exp(-distFromCenter * distFromCenter * 0.18) * 0.022;
-        float brushedSheen = (0.5 + 0.5 * sin(vWorldPos.z * 3.2)) * exp(-distFromCenter * 0.45) * 0.006;
+        // Anisotropic studio key-light pool without periodic sine-wave banding.
+        float studioPool = exp(-distFromCenter * distFromCenter * 0.14) * 0.024;
+        float coolRim = exp(-pow(length(vWorldPos.xz - vec2(-2.8, 1.6)) * 0.42, 2.0)) * 0.012;
 
-        // Warm ember spill directly beneath the moving coin / light source.
-        float coinDist = length(vWorldPos.xz - uEmberPos.xz);
-        float coinGlow = exp(-coinDist * coinDist * 0.34) * uEmberStrength;
+        // Warm ember spill coupled to the live 3D coin coordinates.
+        vec2 coinDelta = (vWorldPos.xz - uEmberPos.xz) * vec2(0.92, 0.68);
+        float coinGlow = exp(-dot(coinDelta, coinDelta) * 0.42) * uEmberStrength;
 
-        // Warm forge spill reaching forward from the depth portal at z = -5.65.
-        float portalDist = length((vWorldPos.xz - vec2(0.0, -5.2)) * vec2(0.45, 0.32));
-        float portalSpill = exp(-portalDist * portalDist * 0.48) * uPortalGlow;
+        // Anamorphic floor corridor stretching forward from the depth portal at z = -5.65.
+        vec2 portalDelta = (vWorldPos.xz - vec2(0.0, -4.85)) * vec2(0.56, 0.24);
+        float portalSpill = exp(-dot(portalDelta, portalDelta) * 0.52) * uPortalGlow;
 
-        vec3 baseCol = vec3(0.011, 0.011, 0.013) + vec3(studioPool + brushedSheen);
+        vec3 baseCol = vec3(0.010, 0.010, 0.012) + vec3(studioPool) + vec3(0.76, 0.84, 0.96) * coolRim;
         vec3 emberCol = vec3(0.941, 0.392, 0.051);
         vec3 deepRedCol = vec3(0.690, 0.071, 0.020);
 
         vec3 color = baseCol
-          + emberCol * (coinGlow * 0.28 + portalSpill * 0.38)
-          + deepRedCol * (portalSpill * 0.20);
+          + emberCol * (coinGlow * 0.26 + portalSpill * 0.36)
+          + deepRedCol * (portalSpill * 0.22);
 
-        // Distance-based reflection fade: crisp near stage center, dissolving smoothly to solid obsidian at edges.
-        float edgeFade = smoothstep(2.0, 9.8, distFromCenter);
-        float alpha = mix(uBaseOpacity, 0.99, edgeFade);
+        // Screen-space micro-dither prevents 8-bit dark gradient banding on wide monitors.
+        float dither = (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * 0.003;
+        color = max(vec3(0.0), color + dither);
+
+        // Crisp mirror window near stage center, dissolving smoothly to solid obsidian before fog boundary.
+        float edgeFade = smoothstep(1.85, 9.6, distFromCenter);
+        float alpha = mix(uBaseOpacity, 0.995, edgeFade);
 
         gl_FragColor = vec4(color, alpha);
       }
@@ -73,7 +73,7 @@ export function createShockwaveMaterial(): THREE.ShaderMaterial {
     uniforms: {
       uProgress: { value: 0.0 },
       uIntensity: { value: 0.0 },
-      uColorCore: { value: new THREE.Color(0xff9c4a) },
+      uColorCore: { value: new THREE.Color(0xffb06b) },
       uColorOuter: { value: new THREE.Color(0xf0640d) },
     },
     vertexShader: /* glsl */ `
@@ -92,19 +92,18 @@ export function createShockwaveMaterial(): THREE.ShaderMaterial {
 
       void main() {
         float r = length(vUv);
-        float ringRadius = mix(0.08, 0.92, uProgress);
-        float ringWidth = mix(0.09, 0.028, uProgress);
-        float ring = exp(-pow((r - ringRadius) / max(0.001, ringWidth), 2.0));
+        float ringRadius = mix(0.06, 0.94, uProgress);
+        float filamentW = mix(0.055, 0.018, uProgress);
+        float filament = exp(-pow((r - ringRadius) / max(0.001, filamentW), 2.0));
 
-        // Secondary trailing harmonic ripple for organic energy decay.
-        float trailRadius = max(0.0, ringRadius - 0.12);
-        float trail = exp(-pow((r - trailRadius) / max(0.001, ringWidth * 1.45), 2.0)) * 0.38;
+        float wakeRadius = max(0.0, ringRadius - 0.10);
+        float wake = exp(-pow((r - wakeRadius) / max(0.001, filamentW * 2.4), 2.0)) * 0.34;
 
-        float fadeOut = (1.0 - smoothstep(0.62, 1.0, uProgress)) * (1.0 - smoothstep(0.88, 1.0, r));
-        float alpha = (ring + trail) * fadeOut * uIntensity;
+        float fadeOut = (1.0 - smoothstep(0.56, 1.0, uProgress)) * (1.0 - smoothstep(0.86, 1.0, r));
+        float alpha = (filament + wake) * fadeOut * uIntensity;
         if (alpha < 0.002) discard;
 
-        vec3 col = mix(uColorOuter, uColorCore, clamp(ring, 0.0, 1.0));
+        vec3 col = mix(uColorOuter, uColorCore, clamp(filament * 0.9, 0.0, 1.0));
         gl_FragColor = vec4(col * alpha, alpha);
       }
     `,
@@ -134,11 +133,11 @@ export function createContactGlowMaterial(): THREE.ShaderMaterial {
 
       void main() {
         float r = length(vUv);
-        float shadow = exp(-r * r * 5.2) * uStrength;
-        float rimGlow = exp(-pow((r - 0.42) / 0.22, 2.0)) * uEmber;
+        float shadow = exp(-r * r * 5.6) * uStrength;
+        float rimGlow = exp(-pow((r - 0.38) / 0.20, 2.0)) * uEmber;
 
-        vec3 col = mix(vec3(0.0), vec3(0.941, 0.392, 0.051), clamp(rimGlow * 1.6, 0.0, 1.0));
-        float alpha = clamp(shadow * 0.72 + rimGlow * 0.35, 0.0, 0.9);
+        vec3 col = mix(vec3(0.0), vec3(0.941, 0.392, 0.051), clamp(rimGlow * 1.55, 0.0, 1.0));
+        float alpha = clamp(shadow * 0.76 + rimGlow * 0.32, 0.0, 0.92);
         if (alpha < 0.003) discard;
 
         gl_FragColor = vec4(col, alpha);
@@ -170,19 +169,21 @@ export function createEmberRailMaterial(): THREE.ShaderMaterial {
 
       void main() {
         float head = uProgress;
-        float visibleMask = 1.0 - smoothstep(head - 0.015, head + 0.008, vUv.x);
-        float tipBoost = exp(-pow((vUv.x - head) / 0.055, 2.0));
-        float tailGrad = smoothstep(0.0, 0.14, vUv.x) * (0.42 + 0.58 * smoothstep(max(0.0, head - 0.55), head, vUv.x));
+        float visibleMask = 1.0 - smoothstep(head - 0.012, head + 0.006, vUv.x);
+        float tipBoost = exp(-pow((vUv.x - head) / 0.042, 2.0));
+        float tailGrad = smoothstep(0.0, 0.12, vUv.x) * (0.38 + 0.62 * smoothstep(max(0.0, head - 0.58), head, vUv.x));
 
-        // Soft vertical profile so the rail glows like molten light recessed into obsidian.
-        float vProfile = exp(-pow((vUv.y - 0.5) / 0.26, 2.0));
+        // Dual-width profile: crisp etched filament inside a soft recessed floor glow.
+        float vCore = exp(-pow((vUv.y - 0.5) / 0.095, 2.0));
+        float vHalo = exp(-pow((vUv.y - 0.5) / 0.31, 2.0));
+        float vProfile = vCore * 0.72 + vHalo * 0.48;
 
-        float intensity = (tailGrad * visibleMask * 0.78 + tipBoost * 1.45) * vProfile * uFade;
-        if (intensity < 0.004) discard;
+        float intensity = (tailGrad * visibleMask * 0.78 + tipBoost * 1.48) * vProfile * uFade;
+        if (intensity < 0.003) discard;
 
         vec3 baseEmber = vec3(0.941, 0.392, 0.051);
-        vec3 hotCore = vec3(1.0, 0.84, 0.62);
-        vec3 col = mix(baseEmber, hotCore, clamp(tipBoost * 0.85, 0.0, 1.0));
+        vec3 hotCore = vec3(1.0, 0.86, 0.66);
+        vec3 col = mix(baseEmber, hotCore, clamp(tipBoost * 0.8 + vCore * 0.32, 0.0, 1.0));
 
         gl_FragColor = vec4(col * intensity, clamp(intensity, 0.0, 1.0));
       }
@@ -218,31 +219,88 @@ export function createPortalHaloMaterial(): THREE.ShaderMaterial {
         float r = length(vUv);
         float angle = atan(vUv.y, vUv.x);
 
-        // Subtle organic plasma shimmer along the aperture corona.
-        float shimmer = 0.92 + 0.08 * sin(angle * 3.0 + uTime * 2.4) * cos(angle * 2.0 - uTime * 1.7);
+        float caustic = 0.90 + 0.10 * sin(angle * 4.0 + uTime * 1.85) * cos(angle * 3.0 - uTime * 1.35);
+        float fineRays = 0.96 + 0.04 * sin(angle * 12.0 - uTime * 0.9);
 
-        // Ring corona hugging the portal rim + warm Hero-matching radial flood during Act 4 fly-through.
-        float corona = exp(-pow((r - 0.56) / 0.14, 2.0)) * shimmer;
-        float ambientHalo = exp(-r * r * 2.4) * 0.55;
-        float coreFlood = exp(-r * r * 1.05) * uCoreBloom;
+        float corona = exp(-pow((r - 0.54) / 0.125, 2.0)) * caustic * fineRays;
+        float ambientHalo = exp(-r * r * 2.35) * 0.52;
+        float coreFlood = exp(-r * r * 1.12) * uCoreBloom;
 
-        // Hero radial palette: #F0640D ember -> #B01205 crimson -> #180D08 obsidian base.
+        // Matches Hero stage gradient (#F0640D -> #B01205 -> #050505) for seamless spatial continuity.
         vec3 heroEmber = vec3(0.941, 0.392, 0.051);
         vec3 heroCrimson = vec3(0.690, 0.071, 0.020);
-        vec3 hotWhite = vec3(1.0, 0.82, 0.62);
+        vec3 hotGold = vec3(1.0, 0.84, 0.64);
 
-        vec3 col = heroCrimson * ambientHalo * 0.85
-          + heroEmber * (corona * 0.95 + coreFlood * 1.1)
-          + hotWhite * (corona * corona * 0.25 + coreFlood * 0.28);
+        vec3 col = heroCrimson * ambientHalo * 0.84
+          + heroEmber * (corona * 0.92 + coreFlood * 1.05)
+          + hotGold * (corona * corona * 0.28 + coreFlood * 0.26);
 
-        float radialEdge = 1.0 - smoothstep(0.75, 1.0, r);
-        float alpha = clamp((corona * 0.72 + ambientHalo * 0.42 + coreFlood * 0.92) * uIntensity * radialEdge, 0.0, 1.0);
+        float radialEdge = 1.0 - smoothstep(0.74, 1.0, r);
+        float alpha = clamp((corona * 0.72 + ambientHalo * 0.40 + coreFlood * 0.90) * uIntensity * radialEdge, 0.0, 1.0);
         if (alpha < 0.002) discard;
 
         gl_FragColor = vec4(col * uIntensity * radialEdge, alpha);
       }
     `,
   });
+}
+
+// Hardware-accelerated premultiplied alpha cutout that punches the circular Hero portal directly in WebGL,
+// avoiding per-frame CSS mask-image string rasterization on the full-screen canvas.
+export function createOpticalIrisMaterial(): THREE.ShaderMaterial {
+  const mat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+    blending: THREE.CustomBlending,
+    blendEquation: THREE.AddEquation,
+    blendSrc: THREE.OneFactor,
+    blendDst: THREE.OneMinusSrcAlphaFactor,
+    blendEquationAlpha: THREE.AddEquation,
+    blendSrcAlpha: THREE.ZeroFactor,
+    blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+    uniforms: {
+      uProgress: { value: 0.0 },
+      uAspect: { value: 1.6 },
+      uCenter: { value: new THREE.Vector2(0.0, 0.0) },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vNdc;
+      void main() {
+        vNdc = position.xy;
+        gl_Position = vec4(position.xy, 0.0, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uProgress;
+      uniform float uAspect;
+      uniform vec2 uCenter;
+      varying vec2 vNdc;
+
+      void main() {
+        vec2 p = vNdc - uCenter;
+        p.x *= uAspect;
+        float dist = length(p);
+
+        float maxRadius = length(vec2(uAspect, 1.0)) * 1.24;
+        float radius = uProgress * maxRadius;
+        float feather = mix(0.065, 0.24, uProgress);
+
+        // holeMask = 1 inside aperture (clears premultiplied RGB+A to 0, revealing DOM Hero beneath).
+        float holeMask = 1.0 - smoothstep(max(0.0, radius - feather), radius + feather * 0.35, dist);
+
+        // Luminous ember refraction lip riding the expanding iris boundary.
+        float lipWidth = max(0.022, feather * 0.44);
+        float lip = exp(-pow((dist - radius) / lipWidth, 2.0));
+        float envelope = sin(clamp(uProgress, 0.0, 1.0) * 3.14159265);
+        vec3 lipColor = mix(vec3(0.941, 0.392, 0.051), vec3(1.0, 0.85, 0.65), lip * 0.6);
+        vec3 rimLight = lipColor * lip * envelope * 0.62 * (1.0 - holeMask * 0.65);
+
+        gl_FragColor = vec4(rimLight, clamp(holeMask, 0.0, 1.0));
+      }
+    `,
+  });
+  return mat;
 }
 
 export function createEmberParticles(count: number): {
@@ -256,7 +314,6 @@ export function createEmberParticles(count: number): {
   const seeds = new Float32Array(count);
   const tones = new Float32Array(count);
 
-  // Deterministic pseudo-random distribution so every visit has balanced composition.
   let s = 1337;
   const rand = () => {
     s = (s * 16807) % 2147483647;
@@ -264,17 +321,13 @@ export function createEmberParticles(count: number): {
   };
 
   for (let i = 0; i < count; i++) {
-    const spreadX = (rand() - 0.5) * 14.5;
-    const spreadY = 0.08 + rand() * 4.4;
-    const spreadZ = 3.2 - rand() * 13.5;
-
-    positions[i * 3] = spreadX;
-    positions[i * 3 + 1] = spreadY;
-    positions[i * 3 + 2] = spreadZ;
+    positions[i * 3] = (rand() - 0.5) * 14.5;
+    positions[i * 3 + 1] = 0.08 + rand() * 4.4;
+    positions[i * 3 + 2] = 3.2 - rand() * 13.5;
 
     scales[i] = 0.55 + rand() * 1.35;
     seeds[i] = rand() * Math.PI * 2;
-    tones[i] = rand(); // 0 -> warm silver mote, 1 -> glowing ember spark
+    tones[i] = rand();
   }
 
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
@@ -301,47 +354,59 @@ export function createEmberParticles(count: number): {
       uniform float uWarp;
       varying float vTone;
       varying float vAlpha;
+      varying vec2 vDir;
+      varying float vWarp;
 
       void main() {
         vTone = aTone;
+        vWarp = uWarp;
         vec3 p = position;
 
-        // Gentle upward thermal drift with curl-like horizontal sway.
-        p.y += mod(uTime * (0.14 + aScale * 0.08) + aSeed, 4.2) * 0.24;
-        p.x += sin(uTime * 0.9 + aSeed) * 0.16;
-
-        // Forward warp rush during the portal fly-through.
-        p.z += uWarp * (2.6 + aScale * 2.2);
+        p.y += mod(uTime * (0.12 + aScale * 0.07) + aSeed, 4.2) * 0.24;
+        p.x += sin(uTime * 0.78 + aSeed) * 0.15;
+        p.z += uWarp * (2.8 + aScale * 2.4);
 
         vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
         float dist = max(0.8, -mvPosition.z);
 
-        // Soft fade near camera lens and far fog edge.
         float nearFade = smoothstep(0.9, 2.2, dist);
         float farFade = 1.0 - smoothstep(10.5, 16.5, dist);
-        float twinkle = 0.65 + 0.35 * sin(uTime * 2.6 + aSeed * 3.0);
+        float twinkle = 0.72 + 0.28 * sin(uTime * 2.2 + aSeed * 3.0);
         vAlpha = nearFade * farFade * twinkle;
 
-        gl_PointSize = clamp((16.0 * aScale * uPixelRatio * (1.0 + uWarp * 0.55)) / dist, 1.5, 22.0);
-        gl_Position = projectionMatrix * mvPosition;
+        vec4 clipPos = projectionMatrix * mvPosition;
+        vec2 ndc = clipPos.xy / max(0.001, clipPos.w);
+        float ndcLen = length(ndc);
+        // gl_PointCoord Y points downward while NDC Y points upward, so invert Y for radial alignment.
+        vDir = ndcLen > 0.001 ? normalize(vec2(ndc.x, -ndc.y)) : vec2(0.0, -1.0);
+
+        gl_PointSize = clamp((15.5 * aScale * uPixelRatio * (1.0 + uWarp * 0.72)) / dist, 1.5, 24.0);
+        gl_Position = clipPos;
       }
     `,
     fragmentShader: /* glsl */ `
       uniform float uOpacity;
       varying float vTone;
       varying float vAlpha;
+      varying vec2 vDir;
+      varying float vWarp;
 
       void main() {
         vec2 c = gl_PointCoord * 2.0 - 1.0;
-        float r2 = dot(c, c);
+
+        // Compress perpendicular axis during portal fly-through so motes streak radially from aperture center.
+        vec2 perp = vec2(-vDir.y, vDir.x);
+        float along = dot(c, vDir) / (1.0 + vWarp * 0.85);
+        float across = dot(c, perp) * (1.0 + vWarp * 0.95);
+        float r2 = along * along + across * across;
         if (r2 > 1.0) discard;
 
-        float soft = exp(-r2 * 4.2);
-        vec3 silver = vec3(0.88, 0.91, 0.96);
-        vec3 ember = vec3(0.98, 0.45, 0.10);
+        float soft = exp(-r2 * 4.4);
+        vec3 silver = vec3(0.89, 0.92, 0.97);
+        vec3 ember = vec3(0.98, 0.46, 0.11);
         vec3 col = mix(silver, ember, smoothstep(0.28, 0.78, vTone));
 
-        float alpha = soft * vAlpha * uOpacity * mix(0.45, 0.92, vTone);
+        float alpha = soft * vAlpha * uOpacity * mix(0.42, 0.90, vTone);
         if (alpha < 0.004) discard;
         gl_FragColor = vec4(col * alpha, alpha);
       }
