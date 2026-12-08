@@ -71,24 +71,24 @@ export interface ContactFieldItem {
 
 export const siteContent = {
   metadata: {
-    title: "Johann - Creative Web Designer Portfolio Template",
+    title: "Sutan Arlie Johan — Junior Full-Stack Developer",
     description:
-      "A single-page portfolio template for creative web designers - award-winning work, services, testimonials, and client showcase, built with GSAP scroll animations.",
+      "Portfolio of Sutan Arlie Johan, a Junior Full-Stack Developer based in Depok, building web applications with Laravel, Next.js, TypeScript, and MySQL.",
     og: {
-      title: "Johann - Creative Web Designer Portfolio Template",
+      title: "Sutan Arlie Johan — Junior Full-Stack Developer",
       description:
-        "A single-page portfolio template for creative web designers - award-winning work, services, testimonials, and client showcase, built with GSAP scroll animations.",
-      image: "/og-image.webp",
-      imageWidth: 1280,
-      imageHeight: 720,
-      imageAlt: "Johann - Creative Web Designer Portfolio Template",
+        "Portfolio of Sutan Arlie Johan, a Junior Full-Stack Developer based in Depok, building web applications with Laravel, Next.js, TypeScript, and MySQL.",
+      image: "/og-image.png",
+      imageWidth: 1200,
+      imageHeight: 630,
+      imageAlt: "Sutan Arlie Johan — Junior Full-Stack Developer",
     },
     twitter: {
       card: "summary_large_image" as const,
-      title: "Johann - Creative Web Designer Portfolio Template",
+      title: "Sutan Arlie Johan — Junior Full-Stack Developer",
       description:
-        "A single-page portfolio template for creative web designers - award-winning work, services, testimonials, and client showcase, built with GSAP scroll animations.",
-      image: "/og-image.webp",
+        "Portfolio of Sutan Arlie Johan, a Junior Full-Stack Developer based in Depok, building web applications with Laravel, Next.js, TypeScript, and MySQL.",
+      image: "/og-image.png",
     },
   },
 

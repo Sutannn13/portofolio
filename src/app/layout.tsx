@@ -3,12 +3,20 @@ import "./globals.css";
 import { siteContent } from "@/content/site";
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://elena-voss-portfolio-template-v3.21st.app"),
+  metadataBase: new URL("https://sutan.dev"),
   title: siteContent.metadata.title,
   description: siteContent.metadata.description,
+  icons: {
+    icon: [{ url: "/favicon.svg", type: "image/svg+xml" }],
+    apple: [{ url: "/apple-icon.svg", type: "image/svg+xml" }],
+  },
   openGraph: {
     title: siteContent.metadata.og.title,
     description: siteContent.metadata.og.description,
+    url: "/",
+    siteName: "Sutan Arlie Johan",
+    locale: "en_US",
+    type: "website",
     images: [
       {
         url: siteContent.metadata.og.image,
