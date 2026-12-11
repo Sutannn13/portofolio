@@ -69,11 +69,25 @@ export default function GitHubActivityTrigger() {
 
   useEffect(() => {
     let mounted = true;
-    fetchGitHubDashboardData().then((live) => {
-      if (mounted) setData(live);
-    });
+    const sync = (force: boolean) => {
+      void fetchGitHubDashboardData(force).then((live) => {
+        if (mounted) setData(live);
+      });
+    };
+    sync(true);
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') sync(false);
+    }, 45_000);
+    const handleWake = () => {
+      if (document.visibilityState === 'visible') sync(false);
+    };
+    window.addEventListener('focus', handleWake);
+    document.addEventListener('visibilitychange', handleWake);
     return () => {
       mounted = false;
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', handleWake);
+      document.removeEventListener('visibilitychange', handleWake);
     };
   }, []);
 
@@ -399,6 +413,11 @@ export default function GitHubActivityTrigger() {
                               <span className="truncate text-sm font-medium text-foreground transition-colors duration-150 group-hover:text-accent-soft">
                                 {repo.name}
                               </span>
+                              {repo.isPrivate && (
+                                <span className="shrink-0 font-mono text-[10px] uppercase tracking-[0.08em] text-ink-muted">
+                                  Private
+                                </span>
+                              )}
                               <span className="hidden shrink-0 font-mono text-xs text-ink-muted sm:inline">
                                 {lang}
                               </span>

@@ -25,6 +25,7 @@ export interface GitHubRepository {
   homepage: string | null;
   topics: string[];
   isFork: boolean;
+  isPrivate?: boolean;
 }
 
 export interface GitHubActivityEvent {
@@ -36,6 +37,7 @@ export interface GitHubActivityEvent {
   detail: string | null;
   sha?: string | null;
   createdAt: string;
+  isPrivate?: boolean;
 }
 
 export interface ContributionDay {
@@ -62,6 +64,7 @@ export interface GitHubDashboardData {
   languages: LanguageShare[];
   syncedAt: string;
   isLive: boolean;
+  includesPrivate?: boolean;
 }
 
 export const GITHUB_USERNAME = 'Sutannn13';
@@ -706,16 +709,16 @@ export const VERIFIED_GITHUB_FALLBACK: GitHubDashboardData = {
     name: "Sutan Arlie Johan",
     avatarUrl: "https://avatars.githubusercontent.com/u/201787510?v=4",
     htmlUrl: "https://github.com/Sutannn13",
-    bio: "Aspiring Web Developer | Focusing on JavaScript, PHP (Laravel) & API Development. Currently building real-world applications and seeking internship opportunitie",
-    company: "@universitasbinasaranainformatika",
+    bio: "yarobun~Full-Stack dev @ Kamiko. I write Laravel by day, debug my own code by night.",
+    company: "Kamiko Cipta Solusi",
     blog: "https://portofolio-johan-puce.vercel.app/",
-    publicRepos: 30,
-    followers: 14,
-    following: 13,
+    publicRepos: 22,
+    followers: 18,
+    following: 16,
   },
-  totalStars: 23,
-  totalForks: 2,
-  totalContributionsLastYear: 515,
+  totalStars: 17,
+  totalForks: 1,
+  totalContributionsLastYear: 490,
   repositories: [
   {
     "id": 1441938425,
@@ -1200,8 +1203,8 @@ interface RawRepoCommit {
   };
 }
 
-const CACHE_STORAGE_KEY = 'johann_gh_telemetry_cache_v5';
-const CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes
+const CACHE_STORAGE_KEY = 'johann_gh_telemetry_cache_v6';
+const CACHE_TTL_MS = 15 * 1000; // 15s micro-cache for near-realtime sync without flicker
 
 let memoryCachedData: { data: GitHubDashboardData; timestamp: number } | null = null;
 let inFlightPromise: Promise<GitHubDashboardData> | null = null;
@@ -1219,9 +1222,9 @@ function sanitizeDashboardData(data: GitHubDashboardData): GitHubDashboardData {
   };
 }
 
-function readCachedTelemetry(): GitHubDashboardData | null {
+function readCachedTelemetry(ignoreTtl = false): GitHubDashboardData | null {
   const now = Date.now();
-  if (memoryCachedData && now - memoryCachedData.timestamp < CACHE_TTL_MS) {
+  if (memoryCachedData && (ignoreTtl || now - memoryCachedData.timestamp < CACHE_TTL_MS)) {
     return memoryCachedData.data;
   }
   if (typeof window === 'undefined') return null;
@@ -1229,7 +1232,11 @@ function readCachedTelemetry(): GitHubDashboardData | null {
     const raw = window.localStorage.getItem(CACHE_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as { data?: GitHubDashboardData; timestamp?: number };
-    if (parsed?.data && typeof parsed.timestamp === 'number' && now - parsed.timestamp < CACHE_TTL_MS) {
+    if (
+      parsed?.data &&
+      typeof parsed.timestamp === 'number' &&
+      (ignoreTtl || now - parsed.timestamp < CACHE_TTL_MS)
+    ) {
       const sanitized = sanitizeDashboardData(parsed.data);
       memoryCachedData = { data: sanitized, timestamp: parsed.timestamp };
       return sanitized;
@@ -1241,6 +1248,7 @@ function readCachedTelemetry(): GitHubDashboardData | null {
 }
 
 function writeCachedTelemetry(data: GitHubDashboardData) {
+  if (!data.isLive) return;
   const now = Date.now();
   memoryCachedData = { data, timestamp: now };
   if (typeof window === 'undefined') return;
@@ -1253,7 +1261,7 @@ function writeCachedTelemetry(data: GitHubDashboardData) {
 
 export async function fetchGitHubDashboardData(forceRefresh = false): Promise<GitHubDashboardData> {
   if (!forceRefresh) {
-    const cached = readCachedTelemetry();
+    const cached = readCachedTelemetry(false);
     if (cached) return cached;
   }
 
@@ -1261,8 +1269,39 @@ export async function fetchGitHubDashboardData(forceRefresh = false): Promise<Gi
 
   inFlightPromise = (async (): Promise<GitHubDashboardData> => {
     try {
-      // 1. Pre-check /rate_limit (always returns 200 OK, never 403, and costs 0 quota)
-      // alongside the public contributions proxy (also 200 OK with no GitHub rate limit).
+      // Primary path: Server Route Handler (/api/github-activity)
+      // Pulls authenticated public+private repos/commits when GITHUB_TOKEN is configured,
+      // and uses ETag conditional requests + direct commit inspection on public repos.
+      if (typeof window !== 'undefined') {
+        try {
+          const apiUrl = forceRefresh ? '/api/github-activity?fresh=1' : '/api/github-activity';
+          const apiRes = await fetch(apiUrl, { cache: 'no-store' });
+          if (apiRes.ok) {
+            const payload = (await apiRes.json()) as GitHubDashboardData;
+            if (payload && payload.profile && Array.isArray(payload.repositories)) {
+              const sanitized = sanitizeDashboardData(payload);
+              if (sanitized.isLive) {
+                writeCachedTelemetry(sanitized);
+                return sanitized;
+              }
+              // Preserve the most recent verified live snapshot if the server hit GitHub's unauthenticated rate limit
+              const staleLive = readCachedTelemetry(true);
+              if (staleLive?.isLive) {
+                return {
+                  ...staleLive,
+                  contributions: sanitized.contributions,
+                  totalContributionsLastYear: sanitized.totalContributionsLastYear,
+                };
+              }
+              return sanitized;
+            }
+          }
+        } catch {
+          // Fall through to direct browser GitHub REST fallback if API route is unavailable
+        }
+      }
+
+      // Direct browser fallback (public data only)
       const [rateRes, contribRes] = await Promise.allSettled([
         fetch('https://api.github.com/rate_limit', { cache: 'no-store' }),
         fetch(`https://github-contributions-api.jogruber.de/v4/${GITHUB_USERNAME}?y=last`, {

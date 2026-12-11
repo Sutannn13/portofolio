@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 export interface TabOption<T extends string = string> {
   id: T;
@@ -38,7 +38,7 @@ export default function SegmentedControl<T extends string = string>({
     ready: false,
   });
 
-  const updateIndicator = () => {
+  const updateIndicator = useCallback(() => {
     const activeEl = tabRefs.current[activeTab];
     if (activeEl) {
       setIndicator({
@@ -47,11 +47,11 @@ export default function SegmentedControl<T extends string = string>({
         ready: true,
       });
     }
-  };
+  }, [activeTab]);
 
   useIsomorphicLayoutEffect(() => {
     updateIndicator();
-  }, [activeTab]);
+  }, [updateIndicator]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -68,37 +68,56 @@ export default function SegmentedControl<T extends string = string>({
         clearTimeout(timer);
         ro.disconnect();
       };
-    } else {
-      window.addEventListener('resize', updateIndicator);
-      return () => {
-        clearTimeout(timer);
-        window.removeEventListener('resize', updateIndicator);
-      };
     }
-  }, [tabs]);
+
+    window.addEventListener('resize', updateIndicator);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('resize', updateIndicator);
+    };
+  }, [tabs, updateIndicator]);
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
+    if (tabs.length === 0) return;
+    let nextIndex: number | null = null;
+    if (e.key === 'ArrowRight') nextIndex = (currentIndex + 1) % tabs.length;
+    else if (e.key === 'ArrowLeft') nextIndex = (currentIndex - 1 + tabs.length) % tabs.length;
+    else if (e.key === 'Home') nextIndex = 0;
+    else if (e.key === 'End') nextIndex = tabs.length - 1;
+
+    if (nextIndex !== null) {
+      e.preventDefault();
+      const targetTab = tabs[nextIndex];
+      if (!targetTab) return;
+      onChange(targetTab.id);
+      tabRefs.current[targetTab.id]?.focus();
+    }
+  };
 
   return (
     <div
       ref={containerRef}
-      role='tablist'
+      role="tablist"
       aria-label={ariaLabel}
-      className={`relative inline-flex items-center rounded-full border border-white/10 bg-[#0e0d11] p-1 select-none backdrop-blur-md ${className}`}
+      className={`relative inline-flex items-center rounded-xl border border-white/[0.10] bg-[#0B0B0E] p-1 select-none ${className}`}
     >
-      {/* Smooth Horizontal Sliding Orange Indicator Pill */}
+      {/* Machined sliding plate with hairline vermilion indicator (AAA contrast, zero neon glow) */}
       <span
-        aria-hidden='true'
-        className={`absolute bottom-1 top-1 rounded-full bg-[#F16B0D] shadow-[0_2px_14px_rgba(241,107,13,0.4)] will-change-[transform,width] ${
+        aria-hidden="true"
+        className={`pointer-events-none absolute bottom-1 top-1 overflow-hidden rounded-lg border border-white/[0.12] bg-[#16161B] will-change-[transform,width] motion-reduce:transition-none ${
           indicator.ready
-            ? 'transition-all duration-300 ease-[cubic-bezier(0.2,0,0,1)]'
+            ? 'transition-[transform,width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]'
             : 'opacity-0'
         }`}
         style={{
           transform: `translateX(${indicator.left}px)`,
           width: `${indicator.width}px`,
         }}
-      />
+      >
+        <span className="absolute inset-x-2.5 bottom-0 h-[2px] rounded-full bg-[#F16B0D]" />
+      </span>
 
-      {tabs.map((tab) => {
+      {tabs.map((tab, idx) => {
         const isActive = activeTab === tab.id;
         return (
           <button
@@ -106,25 +125,24 @@ export default function SegmentedControl<T extends string = string>({
             ref={(node) => {
               tabRefs.current[tab.id] = node;
             }}
-            type='button'
-            role='tab'
+            type="button"
+            role="tab"
             id={`tab-${tab.id}`}
             aria-selected={isActive}
             tabIndex={isActive ? 0 : -1}
             onClick={() => onChange(tab.id)}
-            className={`relative z-10 cursor-pointer rounded-full px-3.5 py-1.5 max-[1025px]:py-3 font-mono text-xs whitespace-nowrap transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D] ${
+            onKeyDown={(e) => handleKeyDown(e, idx)}
+            className={`relative z-10 inline-flex min-h-11 cursor-pointer items-center justify-center rounded-lg px-3.5 font-mono text-xs whitespace-nowrap transition-colors duration-200 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D] focus-visible:ring-offset-1 focus-visible:ring-offset-[#070707] sm:min-h-9 ${
               isActive
                 ? 'font-medium text-white'
-                : 'text-white/55 hover:text-white'
+                : 'text-[#A1A1AA] hover:text-white'
             }`}
           >
             <span>{tab.label}</span>
             {tab.badge !== undefined && (
               <span
-                className={`ml-1.5 rounded-full px-1.5 py-0.5 font-mono text-[10px] transition-colors ${
-                  isActive
-                    ? 'bg-black/25 text-white'
-                    : 'bg-white/10 text-white/50'
+                className={`ml-1.5 font-mono text-[10px] tabular-nums ${
+                  isActive ? 'text-[#FF9B54]' : 'text-[#A1A1AA]'
                 }`}
               >
                 {tab.badge}

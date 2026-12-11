@@ -6,7 +6,6 @@ import Link from 'next/link';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import Copy from './Copy';
-import StringLine from './StringLine';
 import HoldChargeButton from './HoldChargeButton';
 import { usePagePullTransition } from './PagePullTransition';
 import {
@@ -171,22 +170,20 @@ function GitHubIcon({ className = 'h-4 w-4' }: { className?: string }) {
   );
 }
 
-function CommitIcon() {
+function LockIcon({ className = 'h-3 w-3' }: { className?: string }) {
   return (
     <svg
-      width="14"
-      height="14"
       viewBox="0 0 16 16"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.65"
+      strokeWidth="1.5"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
+      className={className}
     >
-      <circle cx="8" cy="8" r="2.75" />
-      <line x1="8" y1="1.5" x2="8" y2="5.25" />
-      <line x1="8" y1="10.75" x2="8" y2="14.5" />
+      <rect x="3.25" y="7.25" width="9.5" height="6.5" rx="1.75" />
+      <path d="M5.25 7.25V5.25a2.75 2.75 0 0 1 5.5 0v2" />
     </svg>
   );
 }
@@ -261,35 +258,18 @@ function SearchIcon({ className = 'h-3.5 w-3.5' }: { className?: string }) {
   );
 }
 
-function RefreshIcon({ spinning = false }: { spinning?: boolean }) {
-  return (
-    <svg
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      className={`h-3.5 w-3.5 ${spinning ? 'animate-spin' : ''}`}
-    >
-      <path d="M13.5 8a5.5 5.5 0 1 1-1.38-3.65" />
-      <path d="M13.5 2.75v2.75h-2.75" />
-    </svg>
-  );
-}
-
 export default function GitHubActivityView() {
   const { triggerPagePull, isPulling } = usePagePullTransition();
 
   const [data, setData] = useState<GitHubDashboardData>(VERIFIED_GITHUB_FALLBACK);
-  const [isRefreshing, setIsRefreshing] = useState<boolean>(true);
-  const [refreshError, setRefreshError] = useState<string | null>(null);
+  const [isSyncing, setIsSyncing] = useState<boolean>(true);
   const [activeTab, setActiveTab] = useState<RepoTab>('all');
   const [langFilter, setLangFilter] = useState<string>('All');
   const [repoQuery, setRepoQuery] = useState<string>('');
   const [chargedRepoId, setChargedRepoId] = useState<number | null>(null);
   const [hoveredStatIndex, setHoveredStatIndex] = useState<number | null>(null);
+  const [hoveredEventId, setHoveredEventId] = useState<string | null>(null);
+  const [hoveredRepoRowId, setHoveredRepoRowId] = useState<number | null>(null);
   const [ctaHovered, setCtaHovered] = useState<boolean>(false);
   const [bentoSpotlightOn, setBentoSpotlightOn] = useState<boolean>(false);
   const [latestPushHovered, setLatestPushHovered] = useState<boolean>(false);
@@ -301,6 +281,7 @@ export default function GitHubActivityView() {
 
   const mainRef = useRef<HTMLElement | null>(null);
   const heroBentoRef = useRef<HTMLDivElement | null>(null);
+  const lastSyncAtRef = useRef<number>(0);
   const statValueRefs = useRef<Array<HTMLSpanElement | null>>([]);
   const latestStatValuesRef = useRef<number[]>([
     VERIFIED_GITHUB_FALLBACK.totalContributionsLastYear,
@@ -310,38 +291,59 @@ export default function GitHubActivityView() {
   ]);
   const heroIntroDoneRef = useRef<boolean>(false);
 
-  const loadLiveActivity = useCallback(async (forceRefresh = false) => {
-    setIsRefreshing(true);
-    setRefreshError(null);
-    try {
-      const liveData = await fetchGitHubDashboardData(forceRefresh);
-      setData(liveData);
-    } catch {
-      setRefreshError('Showing verified repository snapshot.');
-    } finally {
-      setIsRefreshing(false);
-    }
-  }, []);
-
+  // Automatic realtime GitHub sync: fresh fetch on mount, tab focus/visibility, and rate-safe background poll
   useEffect(() => {
     let cancelled = false;
-    fetchGitHubDashboardData(false)
-      .then((liveData) => {
+    let pollMs = 30_000;
+    let timerId: number | null = null;
+
+    const syncNow = async (force: boolean) => {
+      const now = Date.now();
+      const minGapMs = pollMs <= 20_000 ? 8_000 : 15_000;
+      if (!force && now - lastSyncAtRef.current < minGapMs) return;
+      lastSyncAtRef.current = now;
+      if (!cancelled) setIsSyncing(true);
+      try {
+        const liveData = await fetchGitHubDashboardData(force);
         if (!cancelled) {
           setData(liveData);
-          setRefreshError(null);
+          // Authenticated GraphQL has 5,000 pts/hr (20s poll); public ETag mode polls cleanly every 45s
+          pollMs = liveData.includesPrivate ? 20_000 : 45_000;
         }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setRefreshError('Showing verified repository snapshot.');
+      } catch {
+        // Keep last verified live/fallback state silently during transient offline blips
+      } finally {
+        if (!cancelled) setIsSyncing(false);
+      }
+    };
+
+    const scheduleNext = () => {
+      if (cancelled) return;
+      timerId = window.setTimeout(() => {
+        if (document.visibilityState === 'visible') {
+          void syncNow(true).finally(scheduleNext);
+        } else {
+          scheduleNext();
         }
-      })
-      .finally(() => {
-        if (!cancelled) setIsRefreshing(false);
-      });
+      }, pollMs);
+    };
+
+    void syncNow(true).finally(scheduleNext);
+
+    const handleWakeSync = () => {
+      if (document.visibilityState === 'visible') {
+        void syncNow(false);
+      }
+    };
+
+    window.addEventListener('focus', handleWakeSync);
+    document.addEventListener('visibilitychange', handleWakeSync);
+
     return () => {
       cancelled = true;
+      if (timerId !== null) window.clearTimeout(timerId);
+      window.removeEventListener('focus', handleWakeSync);
+      document.removeEventListener('visibilitychange', handleWakeSync);
     };
   }, []);
 
@@ -401,8 +403,10 @@ export default function GitHubActivityView() {
         index: '02',
         label: 'Repositories',
         tag: 'OWNED',
-        value: data.profile.publicRepos,
-        note: 'Public repositories',
+        value: data.includesPrivate
+          ? Math.max(data.profile.publicRepos, data.repositories.length)
+          : data.profile.publicRepos,
+        note: data.includesPrivate ? 'Public & private' : 'Public repositories',
         accent: false,
       },
       {
@@ -422,7 +426,15 @@ export default function GitHubActivityView() {
         accent: false,
       },
     ],
-    [data.totalContributionsLastYear, data.profile.publicRepos, data.totalStars, data.profile.followers, data.totalForks]
+    [
+      data.totalContributionsLastYear,
+      data.includesPrivate,
+      data.profile.publicRepos,
+      data.repositories.length,
+      data.totalStars,
+      data.profile.followers,
+      data.totalForks,
+    ]
   );
 
   // Keep live target values synced in ref so GSAP intro never closes over stale numbers
@@ -739,36 +751,27 @@ export default function GitHubActivityView() {
           />
         </Link>
 
-        <div className="hidden shrink-0 items-center gap-2.5 rounded-full border border-white/[0.08] bg-white/[0.025] px-3.5 py-1.5 text-xs md:flex">
+        <div className="hidden shrink-0 items-center gap-2.5 rounded-full border border-white/[0.08] bg-white/[0.025] px-4 py-2 text-xs md:flex">
           <span
-            className={`h-2 w-2 rounded-full ${
-              isRefreshing
-                ? 'animate-ping bg-[#F16B0D]'
+            aria-hidden="true"
+            className="h-2 w-2 rounded-full"
+            style={{
+              backgroundColor: isSyncing
+                ? '#F16B0D'
                 : data.isLive
-                ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.75)]'
-                : 'bg-[#F16B0D]'
-            }`}
+                ? '#34D399'
+                : '#F16B0D',
+            }}
           />
-          <span className="text-white/75">
-            {isRefreshing
-              ? 'Syncing with GitHub'
+          <span className="text-[#D4D4D8]">
+            {isSyncing
+              ? 'Syncing live'
+              : data.includesPrivate
+              ? 'Live · Public & Private'
               : data.isLive
-              ? 'Live from GitHub'
+              ? 'Live · Auto-sync'
               : 'Verified snapshot'}
           </span>
-          <span aria-hidden="true" className="hidden text-white/25 lg:inline">
-            &middot;
-          </span>
-          <span className="hidden text-white/50 lg:inline">@{data.profile.login}</span>
-          <button
-            type="button"
-            onClick={() => loadLiveActivity(true)}
-            disabled={isRefreshing}
-            className="ml-1 inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full bg-white/[0.08] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#F16B0D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D] disabled:opacity-50"
-          >
-            <RefreshIcon spinning={isRefreshing} />
-            <span>Refresh</span>
-          </button>
         </div>
 
         <div className="flex shrink-0 items-center">
@@ -816,8 +819,9 @@ export default function GitHubActivityView() {
 
             <div className="gh-hero-mask flex flex-col items-start gap-5 lg:col-span-4 lg:items-end">
               <p className="max-w-sm text-sm leading-relaxed text-[#A1A1AA] sm:text-[15px] lg:text-right">
-                Live repositories, commit cadence, and 52-week contribution history across public
-                projects.
+                {data.includesPrivate
+                  ? 'Live repositories, commit cadence, and 52-week contribution history across public and private projects.'
+                  : 'Live repositories, commit cadence, and 52-week contribution history across public projects.'}
               </p>
 
               <div className="flex flex-wrap items-center gap-3">
@@ -877,25 +881,9 @@ export default function GitHubActivityView() {
                     </span>
                   </span>
                 </a>
-
-                <button
-                  type="button"
-                  onClick={() => loadLiveActivity(true)}
-                  disabled={isRefreshing}
-                  className="inline-flex h-11 cursor-pointer items-center gap-2 rounded-full border border-white/15 bg-white/[0.04] px-4 text-xs font-medium text-[#D4D4D8] transition-colors duration-200 hover:border-white/35 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D] disabled:opacity-50 md:hidden"
-                >
-                  <RefreshIcon spinning={isRefreshing} />
-                  <span>{isRefreshing ? 'Syncing' : 'Refresh'}</span>
-                </button>
               </div>
             </div>
           </div>
-
-          {refreshError && (
-            <p role="status" className="mt-4 text-xs text-[#FF9B54]">
-              {refreshError}
-            </p>
-          )}
 
           {/* Architectural hairline horizon draw */}
           <div
@@ -1450,14 +1438,25 @@ export default function GitHubActivityView() {
                     </div>
 
                     <div className="mt-6 flex items-start justify-between gap-3">
-                      <h3
-                        className={`break-words font-medium leading-[1.18] tracking-[-0.025em] transition-colors duration-300 ${
-                          isLead ? 'text-xl sm:text-[1.45rem]' : 'text-lg sm:text-xl'
-                        }`}
-                        style={{ color: isCharged ? '#09090B' : '#FFFFFF' }}
-                      >
-                        {repo.name}
-                      </h3>
+                      <div className="min-w-0">
+                        <h3
+                          className={`break-words font-medium leading-[1.18] tracking-[-0.025em] transition-colors duration-300 ${
+                            isLead ? 'text-xl sm:text-[1.45rem]' : 'text-lg sm:text-xl'
+                          }`}
+                          style={{ color: isCharged ? '#09090B' : '#FFFFFF' }}
+                        >
+                          {repo.name}
+                        </h3>
+                        {repo.isPrivate && (
+                          <span
+                            className="mt-1 inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-[0.1em] transition-colors duration-300"
+                            style={{ color: isCharged ? '#52525B' : '#A1A1AA' }}
+                          >
+                            <LockIcon className="h-2.5 w-2.5" />
+                            <span>Private</span>
+                          </span>
+                        )}
+                      </div>
                       <span
                         aria-hidden="true"
                         className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition-[border-color,background-color,color,transform] duration-300"
@@ -1481,7 +1480,10 @@ export default function GitHubActivityView() {
                       className="mt-3 line-clamp-2 max-w-[44ch] text-sm leading-[1.6] transition-colors duration-300"
                       style={{ color: isCharged ? '#3F3F46' : '#D4D4D8' }}
                     >
-                      {repo.description || 'Active public codebase on GitHub.'}
+                      {repo.description ||
+                        (repo.isPrivate
+                          ? 'Active private codebase on GitHub.'
+                          : 'Active public codebase on GitHub.')}
                     </p>
                   </div>
 
@@ -1542,12 +1544,12 @@ export default function GitHubActivityView() {
           </div>
         </section>
 
-        {/* Balanced Two-Column Activity & Repositories Workspace */}
+        {/* Unified Two-Column Architectural Activity & Repositories Ledger */}
         <section
           aria-labelledby="workspace-heading"
-          className="gh-scroll-reveal py-10 pb-[max(4rem,env(safe-area-inset-bottom))] sm:pb-20 lg:py-[4vw] lg:pb-[6vw]"
+          className="gh-scroll-reveal scroll-mt-24 py-10 pb-[max(4rem,env(safe-area-inset-bottom))] sm:pb-20 lg:py-[4vw] lg:pb-[6vw]"
         >
-          <div className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+          <div className="flex flex-col justify-between gap-5 border-b border-white/[0.11] pb-6 sm:flex-row sm:items-end">
             <div>
               <h2
                 id="workspace-heading"
@@ -1555,8 +1557,10 @@ export default function GitHubActivityView() {
               >
                 Activity &amp; Repositories
               </h2>
-              <p className="mt-1.5 text-sm text-white/50">
-                Browse recent commits, forks, and public codebases
+              <p className="mt-1.5 text-sm text-[#A1A1AA]">
+                {data.includesPrivate
+                  ? 'Commits, branches, and repositories across public and private work, synced automatically.'
+                  : 'Commits, branches, and repositories synced automatically from GitHub.'}
               </p>
             </div>
 
@@ -1569,142 +1573,204 @@ export default function GitHubActivityView() {
             />
           </div>
 
-          <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-12 lg:gap-10">
-            {/* Left 5 Columns: Recent Activity Stream */}
-            <div className="lg:col-span-5">
-              <div className="mb-4 flex items-baseline justify-between">
-                <h3 className="text-base font-medium tracking-[-0.01em] text-white">
+          <div className="grid grid-cols-1 border-b border-white/[0.11] lg:grid-cols-12">
+            {/* Left 5 Columns: Chronological Commit & Event Rail (open obsidian plane, zero boxed card mismatch) */}
+            <div className="border-b border-white/[0.10] py-8 lg:col-span-5 lg:border-b-0 lg:border-r lg:border-white/[0.10] lg:pr-10">
+              <div className="mb-6 flex items-baseline justify-between gap-4">
+                <h3 className="text-base font-medium tracking-[-0.015em] text-white">
                   Recent activity
                 </h3>
-                <span className="text-xs tabular-nums text-white/40">
+                <span className="font-mono text-xs tabular-nums text-[#A1A1AA]">
                   {filteredEvents.length} {filteredEvents.length === 1 ? 'event' : 'events'}
                 </span>
               </div>
 
-              <div className="rounded-[24px] border border-white/[0.08] bg-[#0a0a0c] p-4 sm:p-6">
-                <div key={activeTab} className="tab-content-enter">
-                  {filteredEvents.length === 0 ? (
-                    <div className="py-12 text-center">
-                      <p className="text-sm text-white/60">
-                        {activeTab === 'commits'
-                          ? 'No commit records found in this view.'
-                          : 'No recent events in this filter category.'}
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => handleTabChange('all')}
-                        className="mt-3 cursor-pointer rounded-full bg-white/10 px-4 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#F16B0D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D]"
-                      >
-                        Show all activity
-                      </button>
-                    </div>
-                  ) : (
-                    <>
-                      <ul className="divide-y divide-white/[0.07]">
-                        {visibleEvents.map((ev) => (
-                          <li key={ev.id} className="py-3.5 first:pt-0.5 last:pb-0.5">
+              <div key={activeTab} className="tab-content-enter">
+                {filteredEvents.length === 0 ? (
+                  <div className="border-t border-white/[0.08] py-12 text-left">
+                    <p className="text-sm text-[#A1A1AA]">
+                      {activeTab === 'commits'
+                        ? 'No commit records found in this view.'
+                        : 'No recent events in this filter category.'}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => handleTabChange('all')}
+                      className="mt-4 inline-flex min-h-11 cursor-pointer items-center gap-2 border-b border-[#F16B0D] pb-1 font-mono text-xs uppercase tracking-[0.11em] text-[#FF9B54] transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D]"
+                    >
+                      <span>Show all activity</span>
+                      <ArrowUpRightIcon className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <ol className="relative m-0 list-none space-y-1 pl-6 before:absolute before:bottom-3 before:left-[5px] before:top-3 before:w-px before:bg-white/[0.11]">
+                      {visibleEvents.map((ev) => {
+                        const isHovered = hoveredEventId === ev.id;
+                        const isCommit = ev.type === 'PushEvent' || ev.type === 'CommitEvent';
+                        const slashIdx = ev.repoName.indexOf('/');
+                        const shortRepo =
+                          slashIdx >= 0 ? ev.repoName.slice(slashIdx + 1) : ev.repoName;
+                        const ownerPrefix =
+                          slashIdx >= 0 ? ev.repoName.slice(0, slashIdx + 1) : '';
+
+                        return (
+                          <li key={ev.id} className="relative">
+                            {/* Architectural node centered directly on the 1px vertical commit rail */}
+                            <span
+                              aria-hidden="true"
+                              className="pointer-events-none absolute -left-[23.5px] top-[18px] h-2.5 w-2.5 rounded-full ring-[4px] ring-[#070707]"
+                              style={{
+                                backgroundColor: isHovered
+                                  ? '#FF9B54'
+                                  : isCommit
+                                  ? '#F16B0D'
+                                  : '#71717A',
+                                transform: isHovered ? 'scale(1.2)' : 'scale(1)',
+                                transition:
+                                  'background-color 220ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+                              }}
+                            />
+
                             <a
                               href={ev.repoUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="gh-row group flex min-h-11 items-start justify-between gap-3.5 no-underline focus-visible:outline-none"
+                              onMouseEnter={() => setHoveredEventId(ev.id)}
+                              onMouseLeave={() =>
+                                setHoveredEventId((prev) => (prev === ev.id ? null : prev))
+                              }
+                              onFocus={() => setHoveredEventId(ev.id)}
+                              onBlur={() =>
+                                setHoveredEventId((prev) => (prev === ev.id ? null : prev))
+                              }
+                              className="-mx-3 flex min-h-11 cursor-pointer flex-col gap-1.5 rounded-xl px-3 py-3 text-white no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D]"
+                              style={{
+                                backgroundColor: isHovered
+                                  ? 'rgba(255, 255, 255, 0.035)'
+                                  : 'transparent',
+                                transition: 'background-color 220ms ease',
+                              }}
                             >
-                              <div className="flex min-w-0 flex-1 items-start gap-3">
-                                <span
-                                  aria-hidden="true"
-                                  className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/[0.05] text-[#F16B0D] transition-colors group-hover:bg-[#F16B0D] group-hover:text-white"
-                                >
-                                  {ev.type === 'ForkEvent' ? (
-                                    <ForkIcon className="h-3.5 w-3.5" />
-                                  ) : ev.type === 'PushEvent' || ev.type === 'CommitEvent' ? (
-                                    <CommitIcon />
-                                  ) : (
-                                    <ArrowUpRightIcon className="h-3.5 w-3.5" />
-                                  )}
-                                </span>
-                                <div className="min-w-0 flex-1">
-                                  <p className="line-clamp-2 break-words text-sm text-white/90 transition-colors group-hover:text-[#F16B0D]">
-                                    <span className="text-white/55">{ev.action}</span>{' '}
-                                    <span className="font-medium text-white group-hover:text-[#F16B0D]">
-                                      {ev.repoName}
+                              <div className="flex items-start justify-between gap-3">
+                                <p className="min-w-0 flex-1 break-words text-sm leading-snug">
+                                  <span className="text-[#A1A1AA]">{ev.action}</span>{' '}
+                                  <span className="text-[#A1A1AA]">{ownerPrefix}</span>
+                                  <span
+                                    className="font-medium"
+                                    style={{
+                                      color: isHovered ? '#FF9B54' : '#FFFFFF',
+                                      transition: 'color 200ms ease',
+                                    }}
+                                  >
+                                    {shortRepo}
+                                  </span>
+                                  {ev.isPrivate && (
+                                    <span className="ml-2 inline-flex items-center gap-1 align-middle font-mono text-[10px] uppercase tracking-[0.1em] text-[#A1A1AA]">
+                                      <LockIcon className="h-2.5 w-2.5" />
+                                      <span>Private</span>
                                     </span>
-                                  </p>
-                                  {ev.detail && (
-                                    <p
-                                      title={ev.detail}
-                                      className="mt-1 flex min-w-0 items-center gap-1.5 text-xs text-white/50"
-                                    >
-                                      {ev.sha && (
-                                        <span className="shrink-0 rounded bg-white/[0.08] px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-[#F16B0D]">
-                                          {ev.sha}
-                                        </span>
-                                      )}
-                                      <span className="min-w-0 truncate">{ev.detail}</span>
-                                    </p>
                                   )}
-                                </div>
+                                </p>
+                                <span className="shrink-0 pt-0.5 font-mono text-xs tabular-nums text-[#A1A1AA]">
+                                  {formatRelativeTime(ev.createdAt, data.syncedAt)}
+                                </span>
                               </div>
 
-                              <span className="shrink-0 pt-0.5 text-xs tabular-nums text-white/40">
-                                {formatRelativeTime(ev.createdAt, data.syncedAt)}
-                              </span>
+                              {(ev.sha || ev.detail) && (
+                                <p
+                                  title={ev.detail || undefined}
+                                  className="flex min-w-0 items-baseline gap-2 text-xs leading-relaxed"
+                                  style={{
+                                    transform: isHovered ? 'translateX(3px)' : 'translateX(0px)',
+                                    transition: 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)',
+                                  }}
+                                >
+                                  {ev.sha && (
+                                    <span className="shrink-0 font-mono text-[11px] tabular-nums text-[#FF9B54]">
+                                      {ev.sha}
+                                    </span>
+                                  )}
+                                  {ev.detail && (
+                                    <span className="min-w-0 truncate text-[#D4D4D8]">
+                                      {ev.detail}
+                                    </span>
+                                  )}
+                                </p>
+                              )}
                             </a>
                           </li>
-                        ))}
-                      </ul>
+                        );
+                      })}
+                    </ol>
 
-                      {filteredEvents.length > DEFAULT_VISIBLE_EVENTS && (
-                        <div className="mt-4 border-t border-white/[0.07] pt-4">
-                          <button
-                            type="button"
-                            onClick={() => setShowAllEvents((prev) => !prev)}
-                            className="min-h-11 w-full cursor-pointer rounded-full border border-white/[0.1] bg-white/[0.03] py-2.5 text-xs font-medium text-white/75 transition-colors hover:border-white/25 hover:bg-white/[0.07] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D]"
-                          >
+                    {filteredEvents.length > DEFAULT_VISIBLE_EVENTS && (
+                      <div className="mt-4 border-t border-white/[0.09] pt-2">
+                        <button
+                          type="button"
+                          onClick={() => setShowAllEvents((prev) => !prev)}
+                          className="flex min-h-11 w-full cursor-pointer items-center justify-between font-mono text-xs uppercase tracking-[0.11em] text-[#A1A1AA] transition-colors duration-200 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D]"
+                        >
+                          <span>
                             {showAllEvents
                               ? 'Show fewer events'
                               : `Show all ${filteredEvents.length} events`}
-                          </button>
-                        </div>
-                      )}
-                    </>
-                  )}
-                </div>
+                          </span>
+                          <span aria-hidden="true" className="text-[#FF9B54]">
+                            {showAllEvents ? '−' : '+'}
+                          </span>
+                        </button>
+                      </div>
+                    )}
+                  </>
+                )}
               </div>
             </div>
 
-            {/* Right 7 Columns: Searchable Repositories Directory */}
-            <div className="lg:col-span-7">
-              <div className="mb-4 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+            {/* Right 7 Columns: Machined Searchable Repository Directory */}
+            <div className="py-8 lg:col-span-7 lg:pl-10">
+              <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
                 <div className="flex items-baseline gap-2.5">
-                  <h3 className="text-base font-medium tracking-[-0.01em] text-white">
+                  <h3 className="text-base font-medium tracking-[-0.015em] text-white">
                     {activeTab === 'commits'
                       ? 'Active commit repositories'
                       : activeTab === 'code'
                       ? 'Code & fork repositories'
                       : 'Repositories'}
                   </h3>
-                  <span className="text-xs tabular-nums text-white/40">
+                  <span className="font-mono text-xs tabular-nums text-[#A1A1AA]">
                     {filteredRepositories.length}
                   </span>
                 </div>
 
-                <div className="relative">
-                  <SearchIcon className="pointer-events-none absolute left-3.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-white/40" />
+                <div className="relative w-full sm:w-64">
+                  <SearchIcon className="pointer-events-none absolute left-3.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#A1A1AA]" />
                   <input
                     type="search"
                     value={repoQuery}
                     onChange={(e) => setRepoQuery(e.target.value)}
                     placeholder="Filter repositories..."
                     aria-label="Filter repositories by name or description"
-                    className="h-11 w-full rounded-full border border-white/[0.12] bg-[#0a0a0c] pl-9 pr-4 text-base text-white placeholder-white/45 transition-colors focus:border-[#F16B0D] focus:outline-none sm:w-56 lg:h-10 lg:text-xs"
+                    className="h-11 w-full rounded-xl border border-white/[0.11] bg-[#0B0B0E] pl-9 pr-10 text-base text-white placeholder-[#A1A1AA] transition-colors focus:border-[#F16B0D] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D] focus-visible:ring-offset-1 focus-visible:ring-offset-[#070707] lg:h-10 lg:text-[13px]"
                   />
+                  {repoQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setRepoQuery('')}
+                      aria-label="Clear repository search"
+                      className="absolute right-0 top-1/2 inline-flex h-11 w-11 -translate-y-1/2 cursor-pointer items-center justify-center text-xs text-[#A1A1AA] transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D]"
+                    >
+                      &times;
+                    </button>
+                  )}
                 </div>
               </div>
 
+              {/* Restrained language filter strip (flat dark cells + 2px active hairline, zero loud white pill) */}
               <div
                 role="group"
                 aria-label="Filter repositories by programming language"
-                className="mb-5 flex flex-wrap items-center gap-2"
+                className="mt-5 flex flex-wrap items-center gap-1.5 border-b border-white/[0.09] pb-4"
               >
                 {availableLanguages.map((lang) => {
                   const isSelected = effectiveLangFilter === lang;
@@ -1719,31 +1785,35 @@ export default function GitHubActivityView() {
                         aria-label={`Filter repositories by ${lang}`}
                         aria-pressed={isSelected}
                         title={lang}
-                        className={`group/lang relative inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-xl border transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D] focus-visible:ring-offset-2 focus-visible:ring-offset-[#070707] sm:h-10 sm:w-10 ${
-                          isSelected
-                            ? 'border-[#F16B0D] bg-[#16161A] shadow-[0_0_0_1px_rgba(241,107,13,0.4)]'
-                            : 'border-white/[0.09] bg-white/[0.04] hover:border-white/25 hover:bg-white/[0.09]'
-                        }`}
+                        className="group/lang relative inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-lg border transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D] focus-visible:ring-offset-2 focus-visible:ring-offset-[#070707] sm:h-10 sm:w-10"
+                        style={{
+                          borderColor: isSelected
+                            ? 'rgba(241, 107, 13, 0.55)'
+                            : 'rgba(255, 255, 255, 0.08)',
+                          backgroundColor: isSelected ? '#141418' : 'rgba(255, 255, 255, 0.025)',
+                        }}
                       >
                         <LanguageIcon
                           language={lang}
                           className={`${
-                            lang.toLowerCase() === 'php' ? 'h-6 w-7' : 'h-5 w-5'
+                            lang.toLowerCase() === 'php' ? 'h-5 w-6' : 'h-[18px] w-[18px]'
                           } transition-opacity motion-reduce:transition-none ${
                             isSelected
                               ? 'opacity-100'
-                              : 'opacity-85 group-hover/lang:opacity-100 group-focus-visible/lang:opacity-100'
+                              : 'opacity-80 group-hover/lang:opacity-100 group-focus-visible/lang:opacity-100'
                           }`}
                         />
-                        {isSelected && (
-                          <span
-                            aria-hidden="true"
-                            className="absolute bottom-1 left-1/2 h-[2px] w-4 -translate-x-1/2 rounded-full bg-[#F16B0D]"
-                          />
-                        )}
                         <span
                           aria-hidden="true"
-                          className="pointer-events-none absolute -top-9 left-1/2 z-20 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/15 bg-[#16161A] px-2.5 py-1 text-[11px] font-medium text-white opacity-0 shadow-lg transition-opacity duration-150 [@media(hover:hover)]:group-hover/lang:opacity-100 group-focus-visible/lang:opacity-100 motion-reduce:transition-none"
+                          className="pointer-events-none absolute inset-x-2 bottom-0 h-[2px] rounded-full bg-[#F16B0D]"
+                          style={{
+                            transform: isSelected ? 'scaleX(1)' : 'scaleX(0)',
+                            transition: 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+                          }}
+                        />
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute -top-9 left-1/2 z-20 -translate-x-1/2 whitespace-nowrap rounded-md border border-white/15 bg-[#141418] px-2.5 py-1 text-[11px] font-medium text-white opacity-0 transition-opacity duration-150 [@media(hover:hover)]:group-hover/lang:opacity-100 group-focus-visible/lang:opacity-100 motion-reduce:transition-none"
                         >
                           {lang}
                         </span>
@@ -1757,26 +1827,33 @@ export default function GitHubActivityView() {
                       type="button"
                       onClick={() => setLangFilter(lang)}
                       aria-pressed={isSelected}
-                      className={`inline-flex h-11 min-w-11 cursor-pointer items-center justify-center rounded-xl border px-3.5 text-xs transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D] focus-visible:ring-offset-2 focus-visible:ring-offset-[#070707] sm:h-10 sm:min-w-10 ${
-                        isSelected
-                          ? 'border-white bg-white font-medium text-[#070707]'
-                          : 'border-white/[0.09] bg-white/[0.04] text-[#D4D4D8] hover:border-white/25 hover:bg-white/[0.09] hover:text-white'
-                      }`}
+                      className="relative inline-flex h-11 min-w-11 cursor-pointer items-center justify-center rounded-lg border px-3.5 font-mono text-xs transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D] focus-visible:ring-offset-2 focus-visible:ring-offset-[#070707] sm:h-10 sm:min-w-10"
+                      style={{
+                        borderColor: isSelected
+                          ? 'rgba(241, 107, 13, 0.55)'
+                          : 'rgba(255, 255, 255, 0.08)',
+                        backgroundColor: isSelected ? '#141418' : 'rgba(255, 255, 255, 0.025)',
+                        color: isSelected ? '#FFFFFF' : '#A1A1AA',
+                      }}
                     >
-                      {lang}
+                      <span>{lang}</span>
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-2 bottom-0 h-[2px] rounded-full bg-[#F16B0D]"
+                        style={{
+                          transform: isSelected ? 'scaleX(1)' : 'scaleX(0)',
+                          transition: 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+                        }}
+                      />
                     </button>
                   );
                 })}
               </div>
 
-              <div className="relative h-px w-full">
-                <StringLine strokeColor="rgba(255, 255, 255, 0.25)" strokeWidth={1} />
-              </div>
-
               <div key={activeTab} className="tab-content-enter">
                 {filteredRepositories.length === 0 ? (
-                  <div className="py-14 text-center">
-                    <p className="text-sm text-white/65">
+                  <div className="py-14 text-left">
+                    <p className="text-sm text-[#A1A1AA]">
                       No repositories match &ldquo;{repoQuery}&rdquo; in {effectiveLangFilter}.
                     </p>
                     <button
@@ -1786,84 +1863,149 @@ export default function GitHubActivityView() {
                         setLangFilter('All');
                         handleTabChange('all');
                       }}
-                      className="mt-4 cursor-pointer rounded-full bg-[#F16B0D] px-5 py-2 text-xs font-medium text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D] focus-visible:ring-offset-2 focus-visible:ring-offset-[#070707]"
+                      className="mt-4 inline-flex min-h-11 cursor-pointer items-center gap-2 border-b border-[#F16B0D] pb-1 font-mono text-xs uppercase tracking-[0.11em] text-[#FF9B54] transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D]"
                     >
-                      Reset filters
+                      <span>Reset filters</span>
                     </button>
                   </div>
                 ) : (
                   <>
-                    <div>
-                      {visibleRepositories.map((repo) => (
-                        <a
-                          key={repo.id}
-                          href={repo.htmlUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="gh-row group flex flex-col justify-between gap-3 border-b border-white/[0.07] py-4 text-white no-underline transition-colors focus-visible:outline-none sm:flex-row sm:items-center sm:py-5"
-                        >
-                          <div className="min-w-0 max-w-xl">
-                            <div className="flex flex-wrap items-center gap-2.5">
-                              <h4 className="break-words text-lg font-medium tracking-[-0.015em] text-white transition-colors group-hover:text-[#F16B0D] sm:text-xl">
-                                {repo.name}
-                              </h4>
+                    <div className="divide-y divide-white/[0.08]">
+                      {visibleRepositories.map((repo) => {
+                        const isHovered = hoveredRepoRowId === repo.id;
+                        const repoLang = normalizeProgrammingLanguage(repo.language, repo.fullName);
+                        const showLangIcon = repoLang ? hasLanguageIcon(repoLang) : false;
+
+                        return (
+                          <a
+                            key={repo.id}
+                            href={repo.htmlUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onMouseEnter={() => setHoveredRepoRowId(repo.id)}
+                            onMouseLeave={() =>
+                              setHoveredRepoRowId((prev) => (prev === repo.id ? null : prev))
+                            }
+                            onFocus={() => setHoveredRepoRowId(repo.id)}
+                            onBlur={() =>
+                              setHoveredRepoRowId((prev) => (prev === repo.id ? null : prev))
+                            }
+                            className="relative flex min-h-14 cursor-pointer flex-col justify-between gap-2.5 py-4 pl-4 pr-2 text-white no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#F16B0D] sm:flex-row sm:items-center sm:py-4.5"
+                            style={{
+                              backgroundColor: isHovered
+                                ? 'rgba(255, 255, 255, 0.028)'
+                                : 'transparent',
+                              transition: 'background-color 220ms ease',
+                            }}
+                          >
+                            {/* Left caliper hover rail */}
+                            <span
+                              aria-hidden="true"
+                              className="pointer-events-none absolute bottom-2 left-0 top-2 w-[2px] rounded-full bg-[#F16B0D]"
+                              style={{
+                                transformOrigin: 'center center',
+                                transform: isHovered ? 'scaleY(1)' : 'scaleY(0)',
+                                opacity: isHovered ? 1 : 0,
+                                transition:
+                                  'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease',
+                              }}
+                            />
+
+                            <div className="min-w-0 max-w-xl">
+                              <div className="flex flex-wrap items-center gap-2.5">
+                                <h4
+                                  className="break-words text-base font-medium tracking-[-0.015em] sm:text-[17px]"
+                                  style={{
+                                    color: isHovered ? '#FF9B54' : '#FFFFFF',
+                                    transition: 'color 200ms ease',
+                                  }}
+                                >
+                                  {repo.name}
+                                </h4>
+                                {repo.isPrivate && (
+                                  <span className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-[0.1em] text-[#A1A1AA]">
+                                    <LockIcon className="h-2.5 w-2.5" />
+                                    <span>Private</span>
+                                  </span>
+                                )}
+                                {repo.isFork && (
+                                  <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-[#A1A1AA]">
+                                    Fork
+                                  </span>
+                                )}
+                              </div>
+                              {repo.description && (
+                                <p className="mt-1 line-clamp-1 text-sm text-[#A1A1AA]">
+                                  {repo.description}
+                                </p>
+                              )}
+                            </div>
+
+                            <div className="flex shrink-0 flex-wrap items-center gap-4 font-mono text-xs tabular-nums text-[#A1A1AA]">
+                              {repoLang && (
+                                <span className="inline-flex items-center gap-1.5 text-[#D4D4D8]">
+                                  {showLangIcon ? (
+                                    <LanguageIcon
+                                      language={repoLang}
+                                      className="h-3.5 w-3.5 shrink-0"
+                                    />
+                                  ) : (
+                                    <span
+                                      className="h-2 w-2 rounded-full"
+                                      style={{ backgroundColor: getLanguageColor(repoLang) }}
+                                    />
+                                  )}
+                                  <span>{repoLang}</span>
+                                </span>
+                              )}
                               {repo.stars > 0 && (
-                                <span className="inline-flex items-center gap-1 rounded-full bg-white/[0.05] px-2 py-0.5 text-xs tabular-nums text-[#F16B0D]">
+                                <span className="inline-flex items-center gap-1 text-[#FF9B54]">
                                   <StarIcon className="h-3 w-3" />
-                                  {repo.stars}
+                                  <span>{repo.stars}</span>
                                 </span>
                               )}
                               {repo.forks > 0 && (
-                                <span className="inline-flex items-center gap-1 rounded-full bg-white/[0.05] px-2 py-0.5 text-xs tabular-nums text-white/60">
+                                <span className="inline-flex items-center gap-1 text-[#A1A1AA]">
                                   <ForkIcon className="h-3 w-3" />
-                                  {repo.forks}
+                                  <span>{repo.forks}</span>
                                 </span>
                               )}
-                              {repo.isFork && (
-                                <span className="rounded-full bg-white/[0.05] px-2 py-0.5 text-[11px] text-white/50">
-                                  Fork
-                                </span>
-                              )}
+                              <span>{formatRelativeTime(repo.pushedAt, data.syncedAt)}</span>
+                              <span
+                                aria-hidden="true"
+                                className="inline-flex shrink-0"
+                                style={{
+                                  color: isHovered ? '#FF9B54' : '#71717A',
+                                  transform: isHovered
+                                    ? 'translate(2px, -2px)'
+                                    : 'translate(0px, 0px)',
+                                  transition:
+                                    'transform 240ms cubic-bezier(0.22, 1, 0.36, 1), color 200ms ease',
+                                }}
+                              >
+                                <ArrowUpRightIcon className="h-3.5 w-3.5" />
+                              </span>
                             </div>
-                            {repo.description && (
-                              <p className="mt-1 line-clamp-1 text-sm text-white/55">
-                                {repo.description}
-                              </p>
-                            )}
-                          </div>
-
-                          <div className="flex shrink-0 flex-wrap items-center gap-4 text-xs text-white/50">
-                            {(() => {
-                              const repoLang = normalizeProgrammingLanguage(repo.language, repo.fullName);
-                              return repoLang ? (
-                                <span className="inline-flex items-center gap-1.5 text-white/75">
-                                  <span
-                                    className="h-2 w-2 rounded-full"
-                                    style={{ backgroundColor: getLanguageColor(repoLang) }}
-                                  />
-                                  {repoLang}
-                                </span>
-                              ) : null;
-                            })()}
-                            <span className="tabular-nums">
-                              {formatRelativeTime(repo.pushedAt, data.syncedAt)}
-                            </span>
-                            <ArrowUpRightIcon className="h-3.5 w-3.5 text-white/30 transition-all duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[#F16B0D]" />
-                          </div>
-                        </a>
-                      ))}
+                          </a>
+                        );
+                      })}
                     </div>
 
                     {filteredRepositories.length > DEFAULT_VISIBLE_REPOS && (
-                      <div className="mt-5">
+                      <div className="mt-2 border-t border-white/[0.09] pt-2">
                         <button
                           type="button"
                           onClick={() => setShowAllRepos((prev) => !prev)}
-                          className="min-h-11 cursor-pointer rounded-full border border-white/[0.1] bg-white/[0.03] px-5 py-2.5 text-xs font-medium text-white/80 transition-colors hover:border-white/25 hover:bg-white/[0.07] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D]"
+                          className="flex min-h-11 w-full cursor-pointer items-center justify-between font-mono text-xs uppercase tracking-[0.11em] text-[#A1A1AA] transition-colors duration-200 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D]"
                         >
-                          {showAllRepos
-                            ? 'Show fewer repositories'
-                            : `Show all ${filteredRepositories.length} repositories`}
+                          <span>
+                            {showAllRepos
+                              ? 'Show fewer repositories'
+                              : `Show all ${filteredRepositories.length} repositories`}
+                          </span>
+                          <span aria-hidden="true" className="text-[#FF9B54]">
+                            {showAllRepos ? '−' : '+'}
+                          </span>
                         </button>
                       </div>
                     )}
@@ -1879,7 +2021,7 @@ export default function GitHubActivityView() {
               <p className="text-xl font-normal tracking-[-0.02em] text-white sm:text-2xl">
                 Ready to head back to the portfolio?
               </p>
-              <p className="mt-1 text-sm text-white/50">
+              <p className="mt-1 text-sm text-[#A1A1AA]">
                 Return to selected works, experience, and contact details.
               </p>
             </div>
