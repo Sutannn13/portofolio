@@ -6,6 +6,7 @@ import Link from 'next/link';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import StaggerButton from './StaggerButton';
+import FooterAurora from './FooterAurora';
 import { useGetInTouchModal } from './GetInTouchModal';
 import VaporizeTextCycle, { Tag } from './ui/vapour-text-effect';
 
@@ -82,23 +83,16 @@ export default function Footer() {
     <footer
       ref={footerRef}
       id="footer"
-      className="relative overflow-hidden px-[4vw] pt-[10vw] max-[1025px]:px-[5vw] max-md:pt-[20vw]"
+      className="relative overflow-hidden bg-[#070707] px-[4vw] pt-[10vw] max-[1025px]:px-[5vw] max-md:pt-[20vw]"
     >
-      <Image
-        src="/footer-bg.svg"
-        width={1920}
-        height={900}
-        alt="Footer Background"
-        loading="lazy"
-        className="absolute -bottom-20 left-0 right-0 w-full max-md:scale-[5] max-md:bottom-0 pointer-events-none"
-      />
+      <FooterAurora />
 
       <div className="relative z-[1]">
         <div
           ref={cardRef}
           id="get-in-touch"
           data-section="get-in-touch"
-          className="rounded-4xl bg-black/5 border border-white/30 backdrop-blur-2xl px-12 py-12 flex flex-col gap-20 justify-between max-[1025px]:flex-col max-[1025px]:items-center max-[1025px]:gap-10 max-[1025px]:px-8 max-[1025px]:py-15 max-md:px-6 max-md:gap-8"
+          className="rounded-4xl bg-black/30 border border-white/25 backdrop-blur-md px-12 py-12 flex flex-col gap-20 justify-between max-[1025px]:flex-col max-[1025px]:items-center max-[1025px]:gap-10 max-[1025px]:px-8 max-[1025px]:py-15 max-md:px-6 max-md:gap-8"
         >
           <div className="flex justify-between items-start gap-24 footer-content max-[1025px]:gap-10 max-md:gap-16 max-[1025px]:flex-col-reverse max-[1025px]:items-center">
             <div className="flex items-center justify-start max-[1025px]:justify-center w-full">

@@ -288,6 +288,11 @@ export default function GitHubActivityView() {
   const [activeTab, setActiveTab] = useState<RepoTab>('all');
   const [langFilter, setLangFilter] = useState<string>('All');
   const [repoQuery, setRepoQuery] = useState<string>('');
+  const [chargedRepoId, setChargedRepoId] = useState<number | null>(null);
+  const [hoveredStatIndex, setHoveredStatIndex] = useState<number | null>(null);
+  const [ctaHovered, setCtaHovered] = useState<boolean>(false);
+  const [bentoSpotlightOn, setBentoSpotlightOn] = useState<boolean>(false);
+  const [latestPushHovered, setLatestPushHovered] = useState<boolean>(false);
   const [showAllEvents, setShowAllEvents] = useState<boolean>(false);
   const [showAllRepos, setShowAllRepos] = useState<boolean>(false);
   const [heroReady, setHeroReady] = useState<boolean>(() =>
@@ -295,6 +300,15 @@ export default function GitHubActivityView() {
   );
 
   const mainRef = useRef<HTMLElement | null>(null);
+  const heroBentoRef = useRef<HTMLDivElement | null>(null);
+  const statValueRefs = useRef<Array<HTMLSpanElement | null>>([]);
+  const latestStatValuesRef = useRef<number[]>([
+    VERIFIED_GITHUB_FALLBACK.totalContributionsLastYear,
+    VERIFIED_GITHUB_FALLBACK.profile.publicRepos,
+    VERIFIED_GITHUB_FALLBACK.totalStars,
+    VERIFIED_GITHUB_FALLBACK.profile.followers,
+  ]);
+  const heroIntroDoneRef = useRef<boolean>(false);
 
   const loadLiveActivity = useCallback(async (forceRefresh = false) => {
     setIsRefreshing(true);
@@ -343,28 +357,229 @@ export default function GitHubActivityView() {
     };
   }, [heroReady]);
 
-  // GSAP Hero Stagger + Below-the-Fold ScrollTrigger Choreography
+  const heroTelemetry = useMemo(() => {
+    let activeDays = 0;
+    let peakCount = 0;
+    for (const day of data.contributions) {
+      if (day.count > 0) {
+        activeDays += 1;
+        if (day.count > peakCount) peakCount = day.count;
+      }
+    }
+
+    // Derive a real 12-week cadence sparkline from the trailing 84 days of contributions
+    const recentDays = data.contributions.slice(-84);
+    const weeklyTotals: number[] = [];
+    for (let i = 0; i < recentDays.length; i += 7) {
+      let sum = 0;
+      const end = Math.min(i + 7, recentDays.length);
+      for (let j = i; j < end; j += 1) {
+        sum += recentDays[j]?.count ?? 0;
+      }
+      weeklyTotals.push(sum);
+    }
+    const maxWeek = Math.max(1, ...weeklyTotals);
+    const weeklyBars = weeklyTotals.map((total) => ({
+      total,
+      ratio: total === 0 ? 0.16 : Math.max(0.24, total / maxWeek),
+    }));
+
+    return { activeDays, peakCount, weeklyBars };
+  }, [data.contributions]);
+
+  const statTiles = useMemo(
+    () => [
+      {
+        index: '01',
+        label: 'Contributions',
+        tag: '12W CADENCE',
+        value: data.totalContributionsLastYear,
+        note: 'Past 12 months',
+        accent: true,
+      },
+      {
+        index: '02',
+        label: 'Repositories',
+        tag: 'OWNED',
+        value: data.profile.publicRepos,
+        note: 'Public repositories',
+        accent: false,
+      },
+      {
+        index: '03',
+        label: 'Total stars',
+        tag: 'COMMUNITY',
+        value: data.totalStars,
+        note: 'Stars across repos',
+        accent: false,
+      },
+      {
+        index: '04',
+        label: 'Followers',
+        tag: 'NETWORK',
+        value: data.profile.followers,
+        note: `${data.totalForks} ${data.totalForks === 1 ? 'fork' : 'forks'} across repos`,
+        accent: false,
+      },
+    ],
+    [data.totalContributionsLastYear, data.profile.publicRepos, data.totalStars, data.profile.followers, data.totalForks]
+  );
+
+  // Keep live target values synced in ref so GSAP intro never closes over stale numbers
+  useEffect(() => {
+    const nextValues = statTiles.map((tile) => tile.value);
+    latestStatValuesRef.current = nextValues;
+
+    if (!heroIntroDoneRef.current) return;
+    nextValues.forEach((val, i) => {
+      const el = statValueRefs.current[i];
+      if (el) {
+        el.textContent = val.toLocaleString('en-US');
+      }
+    });
+  }, [statTiles]);
+
+  const handleHeroBentoPointerMove = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
+    if (
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return;
+    }
+    const el = heroBentoRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    el.style.setProperty('--hx', `${Math.round(e.clientX - rect.left)}px`);
+    el.style.setProperty('--hy', `${Math.round(e.clientY - rect.top)}px`);
+  }, []);
+
+  // GSAP Bespoke Architectural Hero Sequence + Below-the-Fold ScrollTrigger Choreography
   useEffect(() => {
     if (!heroReady || !mainRef.current) return;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduced) return;
+    if (reduced) {
+      heroIntroDoneRef.current = true;
+      return;
+    }
 
     const ctx = gsap.context(() => {
-      const heroItems = mainRef.current?.querySelectorAll('.gh-hero-stagger');
-      if (heroItems && heroItems.length > 0) {
-        gsap.fromTo(
-          heroItems,
-          { y: 20, opacity: 0 },
+      const tl = gsap.timeline({
+        defaults: { ease: 'power3.out' },
+        onComplete: () => {
+          heroIntroDoneRef.current = true;
+        },
+      });
+
+      tl.fromTo(
+        '.gh-hero-eyebrow',
+        { y: 10, opacity: 0 },
+        { y: 0, opacity: 1, duration: 0.48, clearProps: 'transform,opacity' },
+        0.04
+      );
+
+      tl.fromTo(
+        '.gh-hero-mask',
+        { y: 16, opacity: 0, clipPath: 'inset(0% 0% 100% 0%)' },
+        {
+          y: 0,
+          opacity: 1,
+          clipPath: 'inset(0% 0% 0% 0%)',
+          duration: 0.66,
+          clearProps: 'transform,opacity,clipPath',
+        },
+        0.12
+      );
+
+      tl.fromTo(
+        '.gh-hero-rule',
+        { scaleX: 0, opacity: 0.35 },
+        {
+          scaleX: 1,
+          opacity: 1,
+          duration: 0.78,
+          ease: 'power3.inOut',
+          transformOrigin: 'left center',
+          clearProps: 'transform,opacity',
+        },
+        0.14
+      );
+
+      tl.fromTo(
+        '.gh-hero-bento',
+        { y: 20, opacity: 0, clipPath: 'inset(0% 0% 6% 0% round 24px)' },
+        {
+          y: 0,
+          opacity: 1,
+          clipPath: 'inset(0% 0% 0% 0% round 24px)',
+          duration: 0.76,
+          clearProps: 'transform,opacity,clipPath',
+        },
+        0.2
+      );
+
+      tl.fromTo(
+        '.gh-profile-item',
+        { y: 14, opacity: 0 },
+        {
+          y: 0,
+          opacity: 1,
+          duration: 0.56,
+          stagger: 0.06,
+          clearProps: 'transform,opacity',
+        },
+        0.34
+      );
+
+      tl.fromTo(
+        '.gh-kpi-tile',
+        { y: 16, opacity: 0 },
+        {
+          y: 0,
+          opacity: 1,
+          duration: 0.58,
+          stagger: 0.07,
+          clearProps: 'transform,opacity',
+        },
+        0.36
+      );
+
+      tl.fromTo(
+        '.gh-spark-bar',
+        { scaleY: 0, opacity: 0.3 },
+        {
+          scaleY: 1,
+          opacity: 1,
+          duration: 0.52,
+          stagger: 0.028,
+          transformOrigin: 'bottom center',
+          clearProps: 'transform,opacity',
+        },
+        0.52
+      );
+
+      // 60fps direct-DOM tabular counter roll-up (zero React re-renders per frame)
+      latestStatValuesRef.current.forEach((initialTarget, idx) => {
+        const el = statValueRefs.current[idx];
+        if (!el || initialTarget <= 0) return;
+        const proxy = { value: 0 };
+        el.textContent = '0';
+        tl.to(
+          proxy,
           {
-            y: 0,
-            opacity: 1,
-            duration: 0.68,
-            stagger: 0.07,
+            value: initialTarget,
+            duration: 0.92 + idx * 0.06,
             ease: 'power3.out',
-            clearProps: 'transform,opacity',
-          }
+            onUpdate: () => {
+              el.textContent = Math.round(proxy.value).toLocaleString('en-US');
+            },
+            onComplete: () => {
+              const settled = latestStatValuesRef.current[idx] ?? initialTarget;
+              el.textContent = settled.toLocaleString('en-US');
+            },
+          },
+          0.4 + idx * 0.065
         );
-      }
+      });
 
       const revealSections = mainRef.current?.querySelectorAll('.gh-scroll-reveal');
       revealSections?.forEach((section) => {
@@ -391,19 +606,11 @@ export default function GitHubActivityView() {
   }, [heroReady]);
 
   const contributionSummary = useMemo(() => {
-    let activeDays = 0;
-    let peakCount = 0;
-    for (const day of data.contributions) {
-      if (day.count > 0) {
-        activeDays += 1;
-        if (day.count > peakCount) peakCount = day.count;
-      }
-    }
-    if (activeDays === 0) {
+    if (heroTelemetry.activeDays === 0) {
       return `${data.totalContributionsLastYear} contributions`;
     }
-    return `${activeDays} active days · Peak ${peakCount}/day`;
-  }, [data.contributions, data.totalContributionsLastYear]);
+    return `${heroTelemetry.activeDays} active days · Peak ${heroTelemetry.peakCount}/day`;
+  }, [heroTelemetry.activeDays, heroTelemetry.peakCount, data.totalContributionsLastYear]);
 
   const filteredEvents = useMemo(() => {
     return data.events.filter((ev) => {
@@ -498,42 +705,20 @@ export default function GitHubActivityView() {
     triggerPagePull('/', 'back', 'Portfolio');
   };
 
-  const statTiles = [
-    {
-      label: 'Contributions',
-      value: data.totalContributionsLastYear,
-      note: 'Past 12 months',
-      accent: true,
-    },
-    {
-      label: 'Repositories',
-      value: data.profile.publicRepos,
-      note: 'Public owned',
-      accent: false,
-    },
-    {
-      label: 'Total stars',
-      value: data.totalStars,
-      note: 'Community stars',
-      accent: false,
-    },
-    {
-      label: 'Followers',
-      value: data.profile.followers,
-      note: `${data.totalForks} forks across repos`,
-      accent: false,
-    },
-  ];
+  const latestRepo = recentlyActive[0] ?? null;
+  const latestRepoLang = latestRepo
+    ? normalizeProgrammingLanguage(latestRepo.language, latestRepo.fullName)
+    : null;
 
   return (
-    <div className="relative min-h-screen w-full overflow-x-clip bg-[#070707] text-white">
-      {/* Subtle architectural ember horizon glow */}
+    <div className="relative min-h-dvh w-full overflow-x-clip bg-[#070707] text-white">
+      {/* Subtle architectural top-edge rim sheen (no muddy AI radial orb) */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute left-1/2 top-[-14vw] h-[40vw] w-[72vw] -translate-x-1/2 rounded-full opacity-30 blur-[130px]"
+        className="pointer-events-none absolute inset-x-0 top-0 h-[320px]"
         style={{
           background:
-            'radial-gradient(circle, rgba(241,107,13,0.4) 0%, rgba(230,20,22,0.12) 48%, rgba(7,7,7,0) 76%)',
+            'linear-gradient(180deg, rgba(241,107,13,0.06) 0%, rgba(241,107,13,0.015) 42%, rgba(7,7,7,0) 100%)',
         }}
       />
 
@@ -542,7 +727,8 @@ export default function GitHubActivityView() {
         <Link
           href="/"
           onClick={handleBackToPortfolio}
-          className="group flex shrink-0 items-center text-white no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D]"
+          aria-label="Back to Johann Portfolio"
+          className="group flex min-h-11 shrink-0 items-center rounded-lg text-white no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D]"
         >
           <Image
             src="/johann.svg"
@@ -578,7 +764,7 @@ export default function GitHubActivityView() {
             type="button"
             onClick={() => loadLiveActivity(true)}
             disabled={isRefreshing}
-            className="ml-1 inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-white/[0.08] px-2.5 py-1 text-[11px] font-medium text-white transition-colors hover:bg-[#F16B0D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D] disabled:opacity-50"
+            className="ml-1 inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full bg-white/[0.08] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#F16B0D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D] disabled:opacity-50"
           >
             <RefreshIcon spinning={isRefreshing} />
             <span>Refresh</span>
@@ -606,20 +792,32 @@ export default function GitHubActivityView() {
         <section aria-labelledby="activity-page-heading" className="pb-12 lg:pb-[4.5vw]">
           <div className="grid grid-cols-1 items-end gap-6 lg:grid-cols-12 lg:gap-10">
             <div className="lg:col-span-8">
-              <Copy start={heroReady} animateOnScroll={false} stagger={0.015}>
+              <div className="gh-hero-eyebrow mb-3 flex items-center gap-2.5 font-mono text-[11px] uppercase tracking-[0.16em] text-[#A1A1AA]">
+                <span
+                  aria-hidden="true"
+                  className="inline-block h-1.5 w-1.5 rounded-full"
+                  style={{ backgroundColor: data.isLive ? '#34D399' : '#F16B0D' }}
+                />
+                <span>GitHub Telemetry</span>
+                <span aria-hidden="true" className="text-white/25">
+                  &middot;
+                </span>
+                <span className="text-[#D4D4D8]">52-Week Ledger</span>
+              </div>
+              <Copy start={heroReady} animateOnScroll={false} stagger={0.018} duration={0.6}>
                 <h1
                   id="activity-page-heading"
-                  className="text-[clamp(2.25rem,6.2vw,5.8rem)] font-normal leading-[1.03] tracking-[-0.035em] text-white"
+                  className="text-[clamp(2.3rem,6.2vw,5.75rem)] font-normal leading-[1.02] tracking-[-0.035em] text-white"
                 >
                   My GitHub <span className="text-[#F16B0D]">Activity</span>
                 </h1>
               </Copy>
             </div>
 
-            <div className="gh-hero-stagger flex flex-col items-start gap-5 lg:col-span-4 lg:items-end">
-              <p className="max-w-sm text-sm leading-relaxed text-white/60 sm:text-[15px] lg:text-right">
-                Live repositories, commit cadence, and 52-week contribution history from{' '}
-                <span className="text-white/90">@{data.profile.login}</span>.
+            <div className="gh-hero-mask flex flex-col items-start gap-5 lg:col-span-4 lg:items-end">
+              <p className="max-w-sm text-sm leading-relaxed text-[#A1A1AA] sm:text-[15px] lg:text-right">
+                Live repositories, commit cadence, and 52-week contribution history across public
+                projects.
               </p>
 
               <div className="flex flex-wrap items-center gap-3">
@@ -627,23 +825,64 @@ export default function GitHubActivityView() {
                   href={data.profile.htmlUrl}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onMouseEnter={() => setCtaHovered(true)}
+                  onMouseLeave={() => setCtaHovered(false)}
+                  onFocus={() => setCtaHovered(true)}
+                  onBlur={() => setCtaHovered(false)}
                   className="
-                    group inline-flex h-11 items-center gap-2.5 rounded-full
-                    bg-white px-5 text-sm font-medium text-[#070707] no-underline
-                    transition-colors hover:bg-[#F16B0D] hover:text-white
-                    focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D]
+                    relative inline-flex h-11 cursor-pointer items-center gap-2.5 overflow-hidden rounded-full
+                    px-5 text-sm font-medium no-underline active:scale-[0.98]
+                    focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D] focus-visible:ring-offset-2 focus-visible:ring-offset-[#070707]
                   "
+                  style={{
+                    backgroundColor: '#F7F5F2',
+                    color: '#09090B',
+                    transition: 'transform 160ms ease',
+                  }}
                 >
-                  <GitHubIcon className="h-4 w-4" />
-                  <span>Open on GitHub</span>
-                  <ArrowUpRightIcon className="h-3.5 w-3.5 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+                  {/* Bottom-to-top vermilion mechanical curtain keeping 6.57:1 contrast with #09090B */}
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0"
+                    style={{
+                      backgroundColor: '#F16B0D',
+                      transformOrigin: 'bottom center',
+                      transform: ctaHovered ? 'scaleY(1)' : 'scaleY(0)',
+                      transition: 'transform 380ms cubic-bezier(0.22, 1, 0.36, 1)',
+                    }}
+                  />
+                  <span className="relative z-10 inline-flex items-center gap-2.5">
+                    <GitHubIcon className="h-4 w-4 shrink-0" />
+                    <span>Open on GitHub</span>
+                    <span className="relative inline-flex h-3.5 w-3.5 items-center justify-center overflow-hidden">
+                      <span
+                        className="absolute inset-0 inline-flex items-center justify-center"
+                        style={{
+                          transform: ctaHovered ? 'translate(120%, -120%)' : 'translate(0%, 0%)',
+                          transition: 'transform 340ms cubic-bezier(0.22, 1, 0.36, 1)',
+                        }}
+                      >
+                        <ArrowUpRightIcon className="h-3.5 w-3.5" />
+                      </span>
+                      <span
+                        aria-hidden="true"
+                        className="absolute inset-0 inline-flex items-center justify-center"
+                        style={{
+                          transform: ctaHovered ? 'translate(0%, 0%)' : 'translate(-120%, 120%)',
+                          transition: 'transform 340ms cubic-bezier(0.22, 1, 0.36, 1)',
+                        }}
+                      >
+                        <ArrowUpRightIcon className="h-3.5 w-3.5" />
+                      </span>
+                    </span>
+                  </span>
                 </a>
 
                 <button
                   type="button"
                   onClick={() => loadLiveActivity(true)}
                   disabled={isRefreshing}
-                  className="inline-flex h-11 cursor-pointer items-center gap-2 rounded-full border border-white/15 bg-white/[0.03] px-4 text-xs font-medium text-white/80 transition-colors hover:border-white/35 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D] disabled:opacity-50 md:hidden"
+                  className="inline-flex h-11 cursor-pointer items-center gap-2 rounded-full border border-white/15 bg-white/[0.04] px-4 text-xs font-medium text-[#D4D4D8] transition-colors duration-200 hover:border-white/35 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D] disabled:opacity-50 md:hidden"
                 >
                   <RefreshIcon spinning={isRefreshing} />
                   <span>{isRefreshing ? 'Syncing' : 'Refresh'}</span>
@@ -653,93 +892,352 @@ export default function GitHubActivityView() {
           </div>
 
           {refreshError && (
-            <p role="status" className="mt-4 text-xs text-[#ff9852]">
+            <p role="status" className="mt-4 text-xs text-[#FF9B54]">
               {refreshError}
             </p>
           )}
 
-          {/* Gapless 1px Hairline Bento: Profile + 2x2 Metrics */}
-          <div className="gh-hero-stagger mt-10 grid grid-cols-1 gap-px overflow-hidden rounded-[24px] border border-white/[0.08] bg-white/[0.08] lg:mt-12 lg:grid-cols-12">
+          {/* Architectural hairline horizon draw */}
+          <div
+            aria-hidden="true"
+            className="gh-hero-rule relative mt-8 h-px w-full bg-white/[0.09] lg:mt-10"
+          >
+            <span className="absolute left-0 top-0 h-px w-16 bg-[#F16B0D]" />
+          </div>
+
+          {/* Gapless 1px Hairline Machined Bento: Profile + 2x2 Telemetry Matrix */}
+          <div
+            ref={heroBentoRef}
+            onMouseMove={handleHeroBentoPointerMove}
+            onMouseEnter={() => setBentoSpotlightOn(true)}
+            onMouseLeave={() => {
+              setBentoSpotlightOn(false);
+              setHoveredStatIndex(null);
+            }}
+            className="gh-hero-bento relative mt-6 grid grid-cols-1 gap-px overflow-hidden rounded-[24px] border border-white/[0.11] bg-white/[0.09] lg:mt-8 lg:grid-cols-12"
+          >
+            {/* Top specular rim highlight */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 z-20 h-px"
+              style={{
+                background:
+                  'linear-gradient(90deg, rgba(241,107,13,0.65) 0%, rgba(255,255,255,0.22) 34%, rgba(255,255,255,0.04) 100%)',
+              }}
+            />
+
+            {/* Zero-rerender pointer-tracked optical sheen */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-20"
+              style={{
+                opacity: bentoSpotlightOn ? 1 : 0,
+                background:
+                  'radial-gradient(420px circle at var(--hx, 50%) var(--hy, 0%), rgba(241, 107, 13, 0.10), rgba(255, 255, 255, 0.025) 42%, transparent 72%)',
+                transition: 'opacity 320ms ease',
+              }}
+            />
+
             {/* Profile Cell */}
-            <div className="flex flex-col justify-between gap-6 bg-[#0a0a0c] p-5 sm:p-7 lg:col-span-5 lg:p-8">
-              <div className="flex items-start gap-4">
-                <Image
-                  src={data.profile.avatarUrl}
-                  alt={data.profile.name}
-                  width={64}
-                  height={64}
-                  unoptimized
-                  className="h-14 w-14 shrink-0 rounded-2xl object-cover ring-1 ring-white/15 sm:h-16 sm:w-16"
-                />
-                <div className="min-w-0">
-                  <h2 className="truncate text-xl font-medium tracking-[-0.02em] text-white sm:text-2xl">
-                    {data.profile.name}
-                  </h2>
-                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-white/55 sm:text-[13px]">
-                    <a
-                      href={data.profile.htmlUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-[#F16B0D] underline-offset-4 hover:underline"
-                    >
-                      @{data.profile.login}
-                    </a>
-                    {formattedCompany && (
-                      <>
-                        <span aria-hidden="true" className="text-white/25">
-                          &middot;
-                        </span>
-                        <span className="break-words text-white/60">{formattedCompany}</span>
-                      </>
-                    )}
+            <div className="relative z-10 flex flex-col justify-between gap-6 bg-[#0B0B0E] p-5 sm:p-7 lg:col-span-5 lg:p-8">
+              <div className="space-y-5">
+                <div className="gh-profile-item flex items-center gap-4">
+                  <div className="relative shrink-0 rounded-[18px] border border-white/[0.12] bg-[#131318] p-[3px]">
+                    <div className="overflow-hidden rounded-[14px]">
+                      <Image
+                        src={data.profile.avatarUrl}
+                        alt={data.profile.name}
+                        width={64}
+                        height={64}
+                        unoptimized
+                        className="h-14 w-14 object-cover transition-transform duration-500 ease-out hover:scale-[1.06] sm:h-16 sm:w-16"
+                      />
+                    </div>
+                    <span
+                      aria-hidden="true"
+                      className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full ring-2 ring-[#0B0B0E]"
+                      style={{
+                        backgroundColor: data.isLive ? '#34D399' : '#F16B0D',
+                      }}
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="truncate text-xl font-medium tracking-[-0.025em] text-white sm:text-2xl">
+                      {data.profile.name}
+                    </h2>
+                    <div className="mt-1 flex flex-col gap-0.5 text-xs sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-2 sm:text-[13px]">
+                      <a
+                        href={data.profile.htmlUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex min-h-11 -my-2.5 w-fit cursor-pointer items-center font-medium text-[#FF9B54] underline-offset-4 transition-colors duration-200 hover:text-white hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D]"
+                      >
+                        @{data.profile.login}
+                      </a>
+                      {formattedCompany && (
+                        <>
+                          <span aria-hidden="true" className="hidden text-white/25 sm:inline">
+                            &middot;
+                          </span>
+                          <span className="break-words text-[#A1A1AA]">{formattedCompany}</span>
+                        </>
+                      )}
+                    </div>
                   </div>
                 </div>
+
+                <p className="gh-profile-item text-sm leading-[1.65] text-[#D4D4D8] sm:text-[15px]">
+                  {data.profile.bio}
+                </p>
               </div>
 
-              <p className="text-sm leading-relaxed text-white/65 sm:text-[15px]">
-                {data.profile.bio}
-              </p>
-
-              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-t border-white/[0.08] pt-4 text-xs sm:text-[13px]">
-                <span className="text-white/45">Latest push</span>
-                {recentlyActive[0] ? (
-                  <a
-                    href={recentlyActive[0].htmlUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="min-w-0 max-w-full truncate font-medium text-white/90 transition-colors hover:text-[#F16B0D]"
-                  >
-                    {recentlyActive[0].name}{' '}
-                    <span className="font-normal text-white/45">
-                      &middot; {formatRelativeTime(recentlyActive[0].pushedAt, data.syncedAt)}
+              <div className="space-y-4">
+                {/* Real Activity Cadence Metadata Strip */}
+                <div className="gh-profile-item grid grid-cols-3 gap-3 border-t border-white/[0.08] pt-4">
+                  <div>
+                    <span className="block font-mono text-[10px] uppercase tracking-[0.12em] text-[#A1A1AA]">
+                      Active days
                     </span>
-                  </a>
-                ) : (
-                  <span className="text-white/60">Active</span>
-                )}
+                    <span className="mt-1 block text-sm font-medium tabular-nums text-white sm:text-[15px]">
+                      {heroTelemetry.activeDays}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="block font-mono text-[10px] uppercase tracking-[0.12em] text-[#A1A1AA]">
+                      Peak day
+                    </span>
+                    <span className="mt-1 block text-sm font-medium tabular-nums text-[#FF9B54] sm:text-[15px]">
+                      {heroTelemetry.peakCount}/d
+                    </span>
+                  </div>
+                  <div>
+                    <span className="block font-mono text-[10px] uppercase tracking-[0.12em] text-[#A1A1AA]">
+                      Following
+                    </span>
+                    <span className="mt-1 block text-sm font-medium tabular-nums text-white sm:text-[15px]">
+                      {data.profile.following}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Interactive Latest Push Bar */}
+                <div className="gh-profile-item border-t border-white/[0.08] pt-3">
+                  {latestRepo ? (
+                    <a
+                      href={latestRepo.htmlUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onMouseEnter={() => setLatestPushHovered(true)}
+                      onMouseLeave={() => setLatestPushHovered(false)}
+                      onFocus={() => setLatestPushHovered(true)}
+                      onBlur={() => setLatestPushHovered(false)}
+                      className="-mx-2.5 flex min-h-[44px] cursor-pointer items-center justify-between gap-3 rounded-xl px-2.5 py-2 text-xs no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D] sm:text-[13px]"
+                      style={{
+                        backgroundColor: latestPushHovered
+                          ? 'rgba(255, 255, 255, 0.045)'
+                          : 'transparent',
+                        transition: 'background-color 240ms ease',
+                      }}
+                    >
+                      <span className="shrink-0 font-mono text-[11px] uppercase tracking-[0.11em] text-[#A1A1AA]">
+                        Latest push
+                      </span>
+                      <span className="flex min-w-0 items-center gap-2">
+                        {latestRepoLang && hasLanguageIcon(latestRepoLang) && (
+                          <LanguageIcon
+                            language={latestRepoLang}
+                            className="h-3.5 w-3.5 shrink-0"
+                          />
+                        )}
+                        <span
+                          className="truncate font-medium"
+                          style={{
+                            color: latestPushHovered ? '#FF9B54' : '#FFFFFF',
+                            transition: 'color 220ms ease',
+                          }}
+                        >
+                          {latestRepo.name}
+                        </span>
+                        <span className="shrink-0 tabular-nums text-[#A1A1AA]">
+                          &middot; {formatRelativeTime(latestRepo.pushedAt, data.syncedAt)}
+                        </span>
+                        <span
+                          aria-hidden="true"
+                          className="inline-flex shrink-0 text-[#A1A1AA]"
+                          style={{
+                            color: latestPushHovered ? '#FF9B54' : '#A1A1AA',
+                            transform: latestPushHovered
+                              ? 'translate(2px, -2px)'
+                              : 'translate(0, 0)',
+                            transition:
+                              'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), color 220ms ease',
+                          }}
+                        >
+                          <ArrowUpRightIcon className="h-3.5 w-3.5" />
+                        </span>
+                      </span>
+                    </a>
+                  ) : (
+                    <div className="flex min-h-[44px] items-center justify-between text-xs text-[#A1A1AA]">
+                      <span className="font-mono text-[11px] uppercase tracking-[0.11em]">
+                        Latest push
+                      </span>
+                      <span className="text-[#D4D4D8]">Active</span>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
 
-            {/* 2x2 Architectural Metrics Matrix */}
-            <div className="grid grid-cols-2 gap-px bg-white/[0.08] lg:col-span-7">
-              {statTiles.map((tile) => (
-                <div
-                  key={tile.label}
-                  className="flex flex-col justify-between gap-4 bg-[#0a0a0c] p-4 transition-colors duration-200 hover:bg-[#0f0f13] sm:p-7 lg:p-8"
-                >
-                  <span className="text-xs text-white/50 sm:text-sm">{tile.label}</span>
-                  <div>
-                    <p
-                      className={`text-[clamp(1.85rem,3.6vw,3.5rem)] font-normal leading-none tracking-[-0.03em] tabular-nums ${
-                        tile.accent ? 'text-[#F16B0D]' : 'text-white'
-                      }`}
+            {/* 2x2 Architectural Telemetry Matrix */}
+            <div className="relative z-10 grid grid-cols-2 gap-px bg-white/[0.09] lg:col-span-7">
+              {statTiles.map((tile, idx) => {
+                const isHovered = hoveredStatIndex === idx;
+                const isDimmed = hoveredStatIndex !== null && hoveredStatIndex !== idx;
+                const showSparkline = tile.accent && heroTelemetry.weeklyBars.length > 0;
+
+                return (
+                  <div
+                    key={tile.label}
+                    onMouseEnter={() => setHoveredStatIndex(idx)}
+                    onMouseLeave={() =>
+                      setHoveredStatIndex((prev) => (prev === idx ? null : prev))
+                    }
+                    className="gh-kpi-tile relative overflow-hidden p-4 sm:p-7 lg:p-8"
+                    style={{
+                      backgroundColor: isHovered ? '#111116' : '#0B0B0E',
+                      transition: 'background-color 300ms cubic-bezier(0.22, 1, 0.36, 1)',
+                    }}
+                  >
+                    {/* Caliper top accent rail: draws crisp left-to-right on hover */}
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-x-0 top-0 h-[2px]"
+                      style={{
+                        backgroundColor: tile.accent ? '#F16B0D' : '#FF9B54',
+                        transformOrigin: 'left center',
+                        transform: isHovered
+                          ? 'scaleX(1)'
+                          : tile.accent
+                          ? 'scaleX(0.26)'
+                          : 'scaleX(0)',
+                        opacity: isHovered ? 1 : tile.accent ? 0.85 : 0,
+                        transition:
+                          'transform 420ms cubic-bezier(0.22, 1, 0.36, 1), opacity 280ms ease',
+                      }}
+                    />
+
+                    {/* Subtle warm micro-sheen on active cell */}
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0"
+                      style={{
+                        opacity: isHovered ? 1 : 0,
+                        background: tile.accent
+                          ? 'radial-gradient(240px circle at 18% 0%, rgba(241,107,13,0.14), transparent 72%)'
+                          : 'radial-gradient(240px circle at 18% 0%, rgba(255,255,255,0.06), transparent 72%)',
+                        transition: 'opacity 320ms ease',
+                      }}
+                    />
+
+                    {/* Inner content wrapper separated from GSAP outer tile opacity */}
+                    <div
+                      className="relative z-10 flex h-full flex-col justify-between gap-6"
+                      style={{
+                        opacity: isDimmed ? 0.66 : 1,
+                        transition: 'opacity 280ms ease',
+                      }}
                     >
-                      {tile.value}
-                    </p>
-                    <p className="mt-2.5 text-xs text-white/40">{tile.note}</p>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-baseline gap-2">
+                          <span
+                            className="font-mono text-[11px] tabular-nums"
+                            style={{
+                              color: isHovered ? '#FF9B54' : '#A1A1AA',
+                              transition: 'color 240ms ease',
+                            }}
+                          >
+                            {tile.index}
+                          </span>
+                          <span
+                            className="text-xs font-medium sm:text-sm"
+                            style={{
+                              color: isHovered ? '#FFFFFF' : '#D4D4D8',
+                              transition: 'color 240ms ease',
+                            }}
+                          >
+                            {tile.label}
+                          </span>
+                        </div>
+
+                        {showSparkline ? (
+                          <div
+                            aria-hidden="true"
+                            className="hidden h-5 items-end gap-[2.5px] sm:flex"
+                          >
+                            {heroTelemetry.weeklyBars.map((bar, barIdx) => (
+                              <span
+                                key={barIdx}
+                                className="gh-spark-bar block w-[3px] rounded-full"
+                                style={{
+                                  height: `${Math.round(bar.ratio * 100)}%`,
+                                  backgroundColor:
+                                    bar.total === 0
+                                      ? 'rgba(255,255,255,0.16)'
+                                      : isHovered
+                                      ? '#FF9B54'
+                                      : '#F16B0D',
+                                  opacity: bar.total === 0 ? 0.55 : isHovered ? 1 : 0.78,
+                                  transition: `background-color 260ms ease ${barIdx * 16}ms, opacity 260ms ease ${barIdx * 16}ms`,
+                                }}
+                              />
+                            ))}
+                          </div>
+                        ) : (
+                          <span
+                            className="hidden font-mono text-[10px] uppercase tracking-[0.14em] sm:inline"
+                            style={{
+                              color: isHovered ? '#FF9B54' : '#A1A1AA',
+                              transition: 'color 240ms ease',
+                            }}
+                          >
+                            {tile.tag}
+                          </span>
+                        )}
+                      </div>
+
+                      <div>
+                        <p
+                          className={`text-[clamp(1.95rem,3.6vw,3.5rem)] font-normal leading-none tracking-[-0.035em] tabular-nums ${
+                            tile.accent ? 'text-[#F16B0D]' : 'text-white'
+                          }`}
+                          style={{
+                            transform: isHovered ? 'translateY(-4px)' : 'translateY(0px)',
+                            transition: 'transform 340ms cubic-bezier(0.22, 1, 0.36, 1)',
+                          }}
+                        >
+                          <span
+                            ref={(el) => {
+                              statValueRefs.current[idx] = el;
+                            }}
+                          >
+                            {tile.value.toLocaleString('en-US')}
+                          </span>
+                        </p>
+                        <p
+                          className="mt-2.5 text-xs"
+                          style={{
+                            color: isHovered ? '#D4D4D8' : '#A1A1AA',
+                            transition: 'color 240ms ease',
+                          }}
+                        >
+                          {tile.note}
+                        </p>
+                      </div>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         </section>
@@ -774,7 +1272,7 @@ export default function GitHubActivityView() {
                 totalContributions={data.totalContributionsLastYear}
               />
             </div>
-            <p className="mt-2 text-[11px] text-white/35 sm:hidden">
+            <p className="mt-2.5 text-xs text-[#A1A1AA] sm:hidden">
               Swipe horizontally to view full 52 weeks
             </p>
 
@@ -819,90 +1317,228 @@ export default function GitHubActivityView() {
           </div>
         </section>
 
-        {/* Recently Active — Gapless 3-Column Bento Strip */}
+        {/* Recently Active: gapless asymmetric bento strip with bottom-to-top hover charge */}
         <section
           aria-labelledby="recently-active-heading"
           className="gh-scroll-reveal py-10 lg:py-[4vw]"
         >
           <div className="mb-6 flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
-            <h2
-              id="recently-active-heading"
-              className="text-2xl font-normal tracking-[-0.025em] text-white sm:text-3xl lg:text-[2.25vw]"
-            >
-              Recently Active
-            </h2>
-            <p className="text-sm text-white/45">Most recently updated repositories</p>
+            <div>
+              <h2
+                id="recently-active-heading"
+                className="text-2xl font-normal tracking-[-0.025em] text-foreground sm:text-3xl lg:text-[2.25vw]"
+              >
+                Recently Active
+              </h2>
+              <p className="mt-1 text-sm text-ink-muted">
+                Latest pushed repositories
+                <span className="hidden [@media(hover:hover)]:inline"> · hover any card to charge</span>
+              </p>
+            </div>
+            <span className="font-mono text-xs tabular-nums tracking-[0.06em] text-ink-muted">
+              {String(recentlyActive.length).padStart(2, '0')} ACTIVE REPOS
+            </span>
           </div>
 
-          <div className="grid grid-cols-1 gap-px overflow-hidden rounded-[24px] border border-white/[0.08] bg-white/[0.08] md:grid-cols-2 lg:grid-cols-3">
-            {recentlyActive.map((repo, idx) => (
-              <a
-                key={repo.id}
-                href={repo.htmlUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={`
-                  group flex min-w-0 flex-col justify-between bg-[#0a0a0c] p-5 text-white no-underline
-                  transition-colors duration-200 hover:bg-[#101014] sm:p-7
-                  focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#F16B0D]
-                  ${idx === 2 ? 'md:col-span-2 lg:col-span-1' : ''}
-                `}
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-3 text-xs">
-                    {(() => {
-                      const repoLang = normalizeProgrammingLanguage(repo.language, repo.fullName);
-                      return (
-                        <span className="inline-flex items-center gap-2 text-white/65">
+          <div className="grid grid-flow-dense grid-cols-1 gap-px overflow-hidden rounded-2xl border border-white/[0.1] bg-white/[0.09] md:grid-cols-2 lg:grid-cols-[1.22fr_1fr_1fr]">
+            {recentlyActive.map((repo, idx) => {
+              const repoLang = normalizeProgrammingLanguage(repo.language, repo.fullName);
+              const langLabel = repoLang || 'Repository';
+              const showLangIcon = repoLang ? hasLanguageIcon(repoLang) : false;
+              const isLead = idx === 0;
+              const isCharged = chargedRepoId === repo.id;
+
+              return (
+                <a
+                  key={repo.id}
+                  href={repo.htmlUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onMouseEnter={() => setChargedRepoId(repo.id)}
+                  onMouseLeave={() => setChargedRepoId((id) => (id === repo.id ? null : id))}
+                  onFocus={() => setChargedRepoId(repo.id)}
+                  onBlur={() => setChargedRepoId((id) => (id === repo.id ? null : id))}
+                  style={{ backgroundColor: '#0c0c0f', isolation: 'isolate' }}
+                  className={`
+                    gh-charge-card group relative flex min-h-[248px] min-w-0 cursor-pointer flex-col justify-between overflow-hidden p-6 text-white no-underline
+                    transition-transform duration-150 active:scale-[0.992] sm:p-7
+                    focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#F16B0D]
+                    ${isLead ? 'md:col-span-2 lg:col-span-1' : ''}
+                  `}
+                >
+                  {/* Two-stage GPU rising charge: vermilion crest followed by warm alabaster surface */}
+                  <span
+                    aria-hidden="true"
+                    className="gh-charge-card__surge pointer-events-none absolute inset-0 z-0"
+                    style={{
+                      background: 'linear-gradient(180deg, #ff7f24 0%, #f16b0d 65%, #c94c06 100%)',
+                      transformOrigin: 'bottom center',
+                      transform: isCharged ? 'scaleY(1)' : 'scaleY(0)',
+                      transition: isCharged
+                        ? 'transform 520ms cubic-bezier(0.22, 1, 0.36, 1) 0ms'
+                        : 'transform 420ms cubic-bezier(0.22, 1, 0.36, 1) 70ms',
+                      willChange: 'transform',
+                    }}
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="gh-charge-card__fill pointer-events-none absolute inset-0 z-[1]"
+                    style={{
+                      backgroundColor: '#f7f5f2',
+                      transformOrigin: 'bottom center',
+                      transform: isCharged ? 'scaleY(1)' : 'scaleY(0)',
+                      transition: isCharged
+                        ? 'transform 580ms cubic-bezier(0.22, 1, 0.36, 1) 65ms'
+                        : 'transform 340ms cubic-bezier(0.32, 0, 0.2, 1) 0ms',
+                      willChange: 'transform',
+                    }}
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="gh-charge-card__rail pointer-events-none absolute top-0 right-0 bottom-0 z-[2] w-[2px]"
+                    style={{
+                      backgroundColor: '#f16b0d',
+                      transformOrigin: 'bottom center',
+                      transform: isCharged ? 'scaleY(1)' : 'scaleY(0)',
+                      transition: isCharged
+                        ? 'transform 540ms cubic-bezier(0.22, 1, 0.36, 1) 20ms'
+                        : 'transform 360ms cubic-bezier(0.32, 0, 0.2, 1) 0ms',
+                    }}
+                  />
+
+                  <div className="relative z-10">
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="inline-flex min-w-0 items-center gap-2.5">
+                        <span
+                          className="font-mono text-xs tabular-nums transition-colors duration-300"
+                          style={{ color: isCharged ? '#52525B' : '#A1A1AA' }}
+                        >
+                          {String(idx + 1).padStart(2, '0')}
+                        </span>
+                        <span
+                          aria-hidden="true"
+                          className="h-3 w-px transition-colors duration-300"
+                          style={{
+                            backgroundColor: isCharged
+                              ? 'rgba(0, 0, 0, 0.16)'
+                              : 'rgba(255, 255, 255, 0.16)',
+                          }}
+                        />
+                        {showLangIcon && repoLang ? (
+                          <LanguageIcon language={repoLang} className="h-4 w-4 shrink-0" />
+                        ) : (
                           <span
-                            className="h-2 w-2 rounded-full"
+                            aria-hidden="true"
+                            className="h-2 w-2 shrink-0 rounded-full"
                             style={{ backgroundColor: getLanguageColor(repoLang) }}
                           />
-                          <span>{repoLang || 'Repository'}</span>
+                        )}
+                        <span
+                          className="truncate font-mono text-xs transition-colors duration-300"
+                          style={{ color: isCharged ? '#3F3F46' : '#D4D4D8' }}
+                        >
+                          {langLabel}
                         </span>
-                      );
-                    })()}
-                    <span className="tabular-nums text-white/40">
-                      {formatRelativeTime(repo.pushedAt, data.syncedAt)}
+                      </span>
+
+                      <span
+                        className="shrink-0 font-mono text-xs tabular-nums transition-colors duration-300"
+                        style={{ color: isCharged ? '#52525B' : '#A1A1AA' }}
+                      >
+                        {formatRelativeTime(repo.pushedAt, data.syncedAt)}
+                      </span>
+                    </div>
+
+                    <div className="mt-6 flex items-start justify-between gap-3">
+                      <h3
+                        className={`break-words font-medium leading-[1.18] tracking-[-0.025em] transition-colors duration-300 ${
+                          isLead ? 'text-xl sm:text-[1.45rem]' : 'text-lg sm:text-xl'
+                        }`}
+                        style={{ color: isCharged ? '#09090B' : '#FFFFFF' }}
+                      >
+                        {repo.name}
+                      </h3>
+                      <span
+                        aria-hidden="true"
+                        className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition-[border-color,background-color,color,transform] duration-300"
+                        style={{
+                          borderColor: isCharged
+                            ? 'rgba(0, 0, 0, 0.15)'
+                            : 'rgba(255, 255, 255, 0.16)',
+                          backgroundColor: isCharged ? '#09090B' : 'rgba(255, 255, 255, 0.03)',
+                          color: isCharged ? '#F7F5F2' : '#D4D4D8',
+                        }}
+                      >
+                        <ArrowUpRightIcon
+                          className={`h-3.5 w-3.5 transition-transform duration-300 ${
+                            isCharged ? 'translate-x-0.5 -translate-y-0.5' : ''
+                          }`}
+                        />
+                      </span>
+                    </div>
+
+                    <p
+                      className="mt-3 line-clamp-2 max-w-[44ch] text-sm leading-[1.6] transition-colors duration-300"
+                      style={{ color: isCharged ? '#3F3F46' : '#D4D4D8' }}
+                    >
+                      {repo.description || 'Active public codebase on GitHub.'}
+                    </p>
+                  </div>
+
+                  <div
+                    className="relative z-10 mt-8 flex items-center justify-between border-t pt-4 text-xs transition-colors duration-300"
+                    style={{
+                      borderColor: isCharged
+                        ? 'rgba(0, 0, 0, 0.12)'
+                        : 'rgba(255, 255, 255, 0.08)',
+                    }}
+                  >
+                    <div className="flex items-center gap-3.5 font-mono tabular-nums">
+                      {repo.stars > 0 && (
+                        <span
+                          className="inline-flex items-center gap-1 transition-colors duration-300"
+                          style={{ color: isCharged ? '#B84700' : '#FF9B54' }}
+                        >
+                          <StarIcon className="h-3.5 w-3.5" />
+                          {repo.stars}
+                        </span>
+                      )}
+                      {repo.forks > 0 && (
+                        <span
+                          className="inline-flex items-center gap-1 transition-colors duration-300"
+                          style={{ color: isCharged ? '#3F3F46' : '#D4D4D8' }}
+                        >
+                          <ForkIcon className="h-3.5 w-3.5" />
+                          {repo.forks}
+                        </span>
+                      )}
+                      {repo.stars === 0 && repo.forks === 0 && (
+                        <span
+                          className="transition-colors duration-300"
+                          style={{ color: isCharged ? '#52525B' : '#A1A1AA' }}
+                        >
+                          {repo.isFork ? 'Forked' : 'Source'}
+                        </span>
+                      )}
+                    </div>
+
+                    <span
+                      className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.08em] transition-colors duration-300"
+                      style={{ color: isCharged ? '#09090B' : '#A1A1AA' }}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="h-1.5 w-1.5 rounded-full transition-colors duration-300"
+                        style={{
+                          backgroundColor: isCharged ? '#F16B0D' : 'rgba(255, 255, 255, 0.25)',
+                        }}
+                      />
+                      Open repo
                     </span>
                   </div>
-
-                  <div className="mt-5 flex items-start justify-between gap-3">
-                    <h3 className="break-words text-lg font-medium tracking-[-0.02em] text-white transition-colors group-hover:text-[#F16B0D] sm:text-xl">
-                      {repo.name}
-                    </h3>
-                    <ArrowUpRightIcon className="mt-1 h-4 w-4 shrink-0 text-white/30 transition-all duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[#F16B0D]" />
-                  </div>
-
-                  <p className="mt-2.5 line-clamp-2 text-sm leading-relaxed text-white/55">
-                    {repo.description || 'Public repository maintained on GitHub.'}
-                  </p>
-                </div>
-
-                <div className="mt-8 flex items-center justify-between border-t border-white/[0.06] pt-4 text-xs text-white/45">
-                  <div className="flex items-center gap-3.5 tabular-nums">
-                    {repo.stars > 0 && (
-                      <span className="inline-flex items-center gap-1 text-[#F16B0D]">
-                        <StarIcon className="h-3.5 w-3.5" />
-                        {repo.stars}
-                      </span>
-                    )}
-                    {repo.forks > 0 && (
-                      <span className="inline-flex items-center gap-1 text-white/60">
-                        <ForkIcon className="h-3.5 w-3.5" />
-                        {repo.forks}
-                      </span>
-                    )}
-                    {repo.stars === 0 && repo.forks === 0 && (
-                      <span>{repo.isFork ? 'Forked repository' : 'Source repository'}</span>
-                    )}
-                  </div>
-                  <span className="text-white/40 transition-colors group-hover:text-white/80">
-                    View repo
-                  </span>
-                </div>
-              </a>
-            ))}
+                </a>
+              );
+            })}
           </div>
         </section>
 
@@ -1060,7 +1696,7 @@ export default function GitHubActivityView() {
                     onChange={(e) => setRepoQuery(e.target.value)}
                     placeholder="Filter repositories..."
                     aria-label="Filter repositories by name or description"
-                    className="h-11 w-full rounded-full border border-white/[0.12] bg-[#0a0a0c] pl-9 pr-4 text-base text-white placeholder-white/35 transition-colors focus:border-[#F16B0D] focus:outline-none sm:h-10 sm:w-56 sm:text-xs"
+                    className="h-11 w-full rounded-full border border-white/[0.12] bg-[#0a0a0c] pl-9 pr-4 text-base text-white placeholder-white/45 transition-colors focus:border-[#F16B0D] focus:outline-none sm:w-56 lg:h-10 lg:text-xs"
                   />
                 </div>
               </div>
@@ -1223,7 +1859,7 @@ export default function GitHubActivityView() {
                         <button
                           type="button"
                           onClick={() => setShowAllRepos((prev) => !prev)}
-                          className="min-h-11 cursor-pointer rounded-full border border-white/[0.1] bg-white/[0.03] px-5 py-2.5 text-xs font-medium text-white/75 transition-colors hover:border-white/25 hover:bg-white/[0.07] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D] sm:min-h-0 sm:py-2"
+                          className="min-h-11 cursor-pointer rounded-full border border-white/[0.1] bg-white/[0.03] px-5 py-2.5 text-xs font-medium text-white/80 transition-colors hover:border-white/25 hover:bg-white/[0.07] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D]"
                         >
                           {showAllRepos
                             ? 'Show fewer repositories'

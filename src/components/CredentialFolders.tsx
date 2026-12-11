@@ -243,6 +243,20 @@ export default function CredentialFolders() {
   const isDrawerExpanded = drawer.phase === 'loading' || drawer.phase === 'open';
   const isClosing = drawer.phase === 'closing';
 
+  // On stacked mobile layouts (< 860px), bring the archive tray into view when opening the top folder
+  useEffect(() => {
+    if (drawer.phase !== 'loading' || typeof window === 'undefined' || window.innerWidth >= 860) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      const tray = document.getElementById('credentials-archive-tray');
+      if (!tray) return;
+      const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      tray.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'nearest' });
+    }, 140);
+    return () => window.clearTimeout(timer);
+  }, [drawer.phase, drawer.activeFolder]);
+
   const isCertsActive = drawer.activeFolder === 'certs' && isDrawerExpanded;
   const isStackActive = drawer.activeFolder === 'stack' && isDrawerExpanded;
 

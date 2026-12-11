@@ -812,6 +812,15 @@ html.lenis.lenis-stopped {
   pointer-events: none;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .gh-charge-card__surge,
+  .gh-charge-card__fill,
+  .gh-charge-card__rail {
+    transition-duration: 120ms !important;
+    transition-delay: 0ms !important;
+  }
+}
+
 /* ---------- GitHub Activity row border sweep ---------- */
 .gh-row {
   position: relative;

@@ -111,9 +111,9 @@ export default function ClientLogos() {
     <section
       ref={sectionRef}
       id="clientblur"
-      className="relative w-screen h-[240vh] text-center z-2 bg-[#070707]"
+      className="relative w-full overflow-x-clip h-[240vh] text-center z-2 bg-[#070707]"
     >
-      <div className="sticky w-full top-0 h-screen flex items-center justify-center">
+      <div className="sticky w-full top-0 h-dvh flex items-center justify-center">
         <div className="w-3/5 max-lg:w-4/5">
           <Copy stagger={0.015}>
             <h3 className="text-[5.5vw] text-white leading-[1.2] max-lg:text-[7vw] max-md:text-[8vw]">

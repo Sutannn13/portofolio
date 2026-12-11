@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import Copy from './Copy';
@@ -9,179 +9,394 @@ if (typeof window !== 'undefined') {
   gsap.registerPlugin(ScrollTrigger);
 }
 
-function RocketIcon({ size = 50, color = '#ff6b00', strokeWidth = 1.5, className = '' }: { size?: number; color?: string; strokeWidth?: number; className?: string }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" className={className}>
-      <path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z" />
-      <path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z" />
-      <path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0" />
-      <path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5" />
-    </svg>
-  );
+interface PillarItem {
+  readonly id: string;
+  readonly index: string;
+  readonly title: string;
+  readonly description: string;
+  readonly videoSrc: string;
+  readonly posterSrc: string;
+  readonly mediaAlt: string;
+  readonly cadence?: readonly string[];
+  readonly featured?: boolean;
 }
 
-function LayersIcon({ size = 50, color = '#ff6b00', strokeWidth = 1.5, className = '' }: { size?: number; color?: string; strokeWidth?: number; className?: string }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" className={className}>
-      <path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.9a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z" />
-      <path d="m22 12.5-8.58 3.91a2 2 0 0 1-1.66 0L2 12.5" />
-      <path d="m22 17.5-8.58 3.91a2 2 0 0 1-1.66 0L2 17.5" />
-    </svg>
-  );
-}
-
-function PaletteIcon({ size = 50, color = '#ff6b00', strokeWidth = 1.5, className = '' }: { size?: number; color?: string; strokeWidth?: number; className?: string }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" className={className}>
-      <circle cx="13.5" cy="6.5" r=".5" fill="currentColor" />
-      <circle cx="17.5" cy="10.5" r=".5" fill="currentColor" />
-      <circle cx="8.5" cy="7.5" r=".5" fill="currentColor" />
-      <circle cx="6.5" cy="12.5" r=".5" fill="currentColor" />
-      <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z" />
-    </svg>
-  );
-}
-
-const CARDS = [
+const PILLARS: readonly PillarItem[] = [
   {
-    icon: RocketIcon,
+    id: 'rapid-delivery',
+    index: '01',
     title: 'Rapid Project Delivery',
     description:
       'Launch faster without sacrificing quality. We streamline design-to-delivery pipelines so your vision hits the market at record speed.',
+    videoSrc: '/why-work/rapid-delivery.mp4',
+    posterSrc: '/why-work/rapid-delivery.webp',
+    mediaAlt:
+      'Looping motion reel showing a wireframe compiling into a live production interface across a four-stage delivery pipeline',
+    cadence: ['Spec', 'System', 'Build', 'Ship'],
+    featured: true,
   },
   {
-    icon: PaletteIcon,
+    id: 'precision-aesthetics',
+    index: '02',
     title: 'Precision & Aesthetics',
     description:
       'Every pixel and proportion matters. I create interfaces that communicate sophistication while strictly honoring brand guidelines and consistency.',
+    videoSrc: '/why-work/precision-aesthetics.mp4',
+    posterSrc: '/why-work/precision-aesthetics.webp',
+    mediaAlt:
+      'Looping motion reel illustrating typographic baseline guides, cubic bezier easing handles, and optical caliper alignment',
   },
   {
-    icon: LayersIcon,
+    id: 'future-proof',
+    index: '03',
     title: 'Future-Proofed Designs',
     description:
       'Stay ahead of shifting trends with an approach that seamlessly integrates with the latest innovations in interactive design and user experience craft.',
+    videoSrc: '/why-work/future-proof.mp4',
+    posterSrc: '/why-work/future-proof.webp',
+    mediaAlt:
+      'Looping motion reel showing an isometric three-layer design system stack morphing smoothly across adaptive screen surfaces',
   },
 ];
 
 export default function WhyWorkWithMe() {
-  const lineRefs = useRef<(HTMLSpanElement | null)[]>([]);
+  const sectionRef = useRef<HTMLElement | null>(null);
+  const videoRefs = useRef<Array<HTMLVideoElement | null>>([]);
+
   const [reducedMotion, setReducedMotion] = useState(false);
+  const [inViewport, setInViewport] = useState(true);
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
 
   useEffect(() => {
     const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const update = () => setReducedMotion(mq.matches);
-    update();
-    mq.addEventListener('change', update);
-    return () => mq.removeEventListener('change', update);
+    const sync = () => setReducedMotion(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
   }, []);
 
+  // Pause looping reels when scrolled far offscreen to conserve GPU budget
   useEffect(() => {
-    lineRefs.current.forEach((el) => {
-      if (el) {
-        gsap.set(el, { scaleX: 0, transformOrigin: 'left center' });
+    const target = sectionRef.current;
+    if (!target || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        setInViewport(Boolean(entry?.isIntersecting));
+      },
+      { rootMargin: '220px 0px' }
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, []);
+
+  const syncVideoElement = useCallback(
+    (video: HTMLVideoElement | null) => {
+      if (!video) return;
+      const prefersReduced =
+        reducedMotion ||
+        (typeof window !== 'undefined' &&
+          window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+      const shouldPlay = inViewport && !prefersReduced;
+
+      if (shouldPlay) {
+        if (video.paused) {
+          const playPromise = video.play();
+          if (playPromise && typeof playPromise.catch === 'function') {
+            playPromise.catch(() => {
+              // Autoplay may be deferred by browser power policies; poster remains visible
+            });
+          }
+        }
+      } else if (!video.paused) {
+        video.pause();
       }
-    });
-  }, []);
+    },
+    [inViewport, reducedMotion]
+  );
 
   useEffect(() => {
-    if (reducedMotion) {
-      gsap.set('.work-card', { opacity: 1, yPercent: 0 });
+    videoRefs.current.forEach((video) => {
+      syncVideoElement(video);
+    });
+  }, [syncVideoElement]);
+
+  // GSAP ScrollTrigger choreography (decoupled from inner hover focus-isolation)
+  useEffect(() => {
+    const root = sectionRef.current;
+    if (!root) return;
+
+    const prefersReduced =
+      reducedMotion ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (prefersReduced) {
+      gsap.set(root.querySelectorAll('.wwwm-rule, .work-card, .wwwm-intro-mask'), {
+        clearProps: 'transform,opacity',
+      });
       return;
     }
 
-    const tween = gsap.fromTo(
-      '.work-card',
-      { opacity: 0, yPercent: 10 },
-      {
-        opacity: 1,
-        yPercent: 0,
-        duration: 0.75,
-        stagger: 0.08,
-        ease: 'power3.out',
-        scrollTrigger: {
-          trigger: '#work-with-me',
-          start: 'top 78%',
-          once: true,
-        },
-      }
-    );
+    const ctx = gsap.context(() => {
+      gsap.fromTo(
+        '.wwwm-intro-mask',
+        { y: 16, opacity: 0 },
+        {
+          y: 0,
+          opacity: 1,
+          duration: 0.62,
+          ease: 'power3.out',
+          clearProps: 'transform,opacity',
+          scrollTrigger: {
+            trigger: root,
+            start: 'top 80%',
+            once: true,
+          },
+        }
+      );
 
-    return () => {
-      tween.scrollTrigger?.kill();
-      tween.kill();
-    };
+      gsap.fromTo(
+        '.wwwm-rule',
+        { scaleX: 0, opacity: 0.35 },
+        {
+          scaleX: 1,
+          opacity: 1,
+          duration: 0.78,
+          ease: 'power3.inOut',
+          transformOrigin: 'left center',
+          clearProps: 'transform,opacity',
+          scrollTrigger: {
+            trigger: root,
+            start: 'top 78%',
+            once: true,
+          },
+        }
+      );
+
+      gsap.fromTo(
+        '.work-card',
+        { y: 24, opacity: 0 },
+        {
+          y: 0,
+          opacity: 1,
+          duration: 0.74,
+          stagger: 0.1,
+          ease: 'power3.out',
+          clearProps: 'transform,opacity',
+          scrollTrigger: {
+            trigger: '.wwwm-ledger',
+            start: 'top 84%',
+            once: true,
+          },
+        }
+      );
+    }, root);
+
+    return () => ctx.revert();
   }, [reducedMotion]);
 
-  const handleMouseEnter = (idx: number) => {
-    const el = lineRefs.current[idx];
-    if (el) {
-      gsap.killTweensOf(el);
-      gsap.set(el, { transformOrigin: 'left center' });
-      gsap.to(el, { scaleX: 1, duration: 0.55, ease: 'power2.out' });
-    }
-  };
-
-  const handleMouseLeave = (idx: number) => {
-    const el = lineRefs.current[idx];
-    if (el) {
-      gsap.killTweensOf(el);
-      gsap.set(el, { transformOrigin: 'right center' });
-      gsap.to(el, { scaleX: 0, duration: 0.55, ease: 'power2.out' });
-    }
-  };
+  const renderVideoStage = (
+    pillar: PillarItem,
+    idx: number,
+    isHovered: boolean,
+    heightClass: string
+  ) => (
+    <div
+      className={`relative w-full overflow-hidden rounded-[14px] bg-[#09090C] ring-1 ring-white/[0.08] ${heightClass}`}
+    >
+      <video
+        ref={(el) => {
+          videoRefs.current[idx] = el;
+        }}
+        src={pillar.videoSrc}
+        poster={pillar.posterSrc}
+        loop
+        muted
+        playsInline
+        preload="auto"
+        onLoadedData={(e) => syncVideoElement(e.currentTarget)}
+        onCanPlay={(e) => syncVideoElement(e.currentTarget)}
+        aria-label={pillar.mediaAlt}
+        className="h-full w-full object-contain"
+        style={{
+          transform: isHovered && !reducedMotion ? 'scale(1.028)' : 'scale(1)',
+          transition: 'transform 700ms cubic-bezier(0.22, 1, 0.36, 1)',
+        }}
+      />
+    </div>
+  );
 
   return (
     <section
-      className="relative w-screen bg-[#070707] text-white pt-[25vw] pb-[10vw] max-[1025px]:pt-[65vw]"
+      ref={sectionRef}
       id="work-with-me"
+      aria-labelledby="why-work-heading"
+      className="relative w-full overflow-x-clip bg-surface-obsidian px-[5vw] pt-[clamp(220px,24vw,340px)] pb-24 text-foreground max-[1025px]:pt-[clamp(210px,36vw,300px)] lg:px-[4vw] lg:pb-[10vw]"
     >
-      <div className="text-center mb-[5vw] max-md:mb-[10vw]">
-        <Copy stagger={0.015}>
-          <h2 className="text-[5.5vw] max-[1025px]:text-[7vw] max-md:text-[9vw]">
-            Why Work With Me?
-          </h2>
-        </Copy>
-        <Copy splitBy="lines">
-          <p className="text-[1.25vw] text-white mt-[1.5vw] max-[1025px]:text-[2.5vw] max-md:text-[4.5vw] max-md:mt-[2vw]">
-            Fast-track your Digital Projects
-          </p>
-        </Copy>
-      </div>
+      <div className="mx-auto w-full max-w-[1440px]">
+        {/* Asymmetric Editorial Header */}
+        <div className="grid grid-cols-1 items-end gap-5 lg:grid-cols-12 lg:gap-10">
+          <div className="max-w-5xl lg:col-span-8">
+            <Copy stagger={0.015}>
+              <h2
+                id="why-work-heading"
+                className="text-[clamp(2.35rem,5.4vw,5rem)] font-normal leading-[1.03] tracking-[-0.035em] text-foreground"
+              >
+                Why Work With <span className="text-accent">Me?</span>
+              </h2>
+            </Copy>
+          </div>
 
-      <div className="grid grid-cols-3 max-[1025px]:grid-cols-1">
-        {CARDS.map((card, idx) => {
-          const Icon = card.icon;
-          return (
-            <div
-              key={card.title}
-              onMouseEnter={() => handleMouseEnter(idx)}
-              onMouseLeave={() => handleMouseLeave(idx)}
-              className="relative px-[4vw] pt-[2vw] pb-[3vw] h-[32vw] flex flex-col justify-between work-card max-[1025px]:h-auto max-[1025px]:py-[6vw] max-[1025px]:px-[5vw]"
-            >
-              <div>
-                <Icon
-                  size={50}
-                  color="#ff6b00"
-                  strokeWidth={1.5}
-                  className="mb-[2.5vw] max-[1025px]:mb-[4vw]"
+          <div className="wwwm-intro-mask flex flex-col items-start lg:col-span-4 lg:items-end">
+            <p className="text-base font-medium tracking-[-0.015em] text-foreground sm:text-lg lg:text-right">
+              Fast-track your Digital Projects
+            </p>
+            <p className="mt-1.5 max-w-xs text-sm leading-relaxed text-ink-muted lg:text-right">
+              Design-to-delivery craft engineered for speed, optical clarity, and long-term scale.
+            </p>
+          </div>
+        </div>
+
+        {/* Open Architectural Ledger: pure obsidian canvas + 1px hairline structure */}
+        <div
+          aria-hidden="true"
+          className="wwwm-rule mt-10 h-px w-full bg-white/[0.11] lg:mt-12"
+        />
+
+        <div
+          onMouseLeave={() => setHoveredIdx(null)}
+          className="wwwm-ledger grid grid-cols-1 border-b border-white/[0.11] md:grid-cols-2 lg:grid-cols-12 grid-flow-dense"
+        >
+          {PILLARS.map((pillar, idx) => {
+            const isHovered = hoveredIdx === idx;
+            const isDimmed = hoveredIdx !== null && hoveredIdx !== idx;
+
+            const layoutClass =
+              idx === 0
+                ? 'md:col-span-2 lg:col-span-12 border-b border-white/[0.11] py-10 lg:py-14'
+                : idx === 1
+                ? 'md:col-span-1 lg:col-span-7 border-b border-white/[0.11] md:border-b-0 md:border-r md:border-white/[0.11] py-10 md:pr-8 lg:py-12 lg:pr-12'
+                : 'md:col-span-1 lg:col-span-5 py-10 md:pl-8 lg:py-12 lg:pl-12';
+
+            return (
+              <article
+                key={pillar.id}
+                onMouseEnter={() => setHoveredIdx(idx)}
+                onMouseLeave={() =>
+                  setHoveredIdx((prev) => (prev === idx ? null : prev))
+                }
+                className={`work-card relative ${layoutClass}`}
+              >
+                {/* Clean hairline accent bar that glides in only on active hover */}
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 top-[-1px] z-10 h-[1.5px] bg-accent"
+                  style={{
+                    transformOrigin: 'left center',
+                    transform: isHovered ? 'scaleX(1)' : 'scaleX(0)',
+                    opacity: isHovered ? 1 : 0,
+                    transition:
+                      'transform 420ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease',
+                  }}
                 />
-                <h3 className="text-[2.2vw] leading-[1.2] max-[1025px]:text-[3.5vw] max-md:text-[5.5vw]">
-                  {card.title}
-                </h3>
-                <p className="text-[1.1vw] leading-[1.6] text-white/70 mt-[1.2vw] max-[1025px]:text-[2vw] max-md:text-[3.6vw] max-md:mt-[3vw]">
-                  {card.description}
-                </p>
-              </div>
 
-              <span
-                ref={(el) => {
-                  lineRefs.current[idx] = el;
-                }}
-                className="absolute bottom-0 left-0 w-full h-[2px] bg-linear-to-r from-[#F16B0D] to-[#E61416]"
-              />
-            </div>
-          );
-        })}
+                {/* Inner wrapper decoupled from GSAP scroll reveal */}
+                <div
+                  className="h-full"
+                  style={{
+                    opacity: isDimmed ? 0.68 : 1,
+                    transition: 'opacity 280ms ease',
+                  }}
+                >
+                  {pillar.featured ? (
+                    <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12 lg:gap-12">
+                      <div className="flex flex-col justify-center lg:col-span-5">
+                        <span
+                          className="font-mono text-xs tabular-nums tracking-[0.08em]"
+                          style={{
+                            color: isHovered ? '#F16B0D' : '#A1A1AA',
+                            transition: 'color 240ms ease',
+                          }}
+                        >
+                          {pillar.index}
+                        </span>
+
+                        <h3 className="mt-4 text-2xl font-normal leading-[1.12] tracking-[-0.025em] text-foreground sm:text-3xl lg:text-[2.35rem]">
+                          {pillar.title}
+                        </h3>
+
+                        <p className="mt-4 max-w-[44ch] text-sm leading-[1.7] text-[#D4D4D8] sm:text-[15px]">
+                          {pillar.description}
+                        </p>
+
+                        {pillar.cadence && (
+                          <ol className="mt-8 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-white/[0.09] pt-5 font-mono text-[11px] uppercase tracking-[0.12em] text-ink-muted">
+                            {pillar.cadence.map((step, sIdx) => (
+                              <li key={step} className="inline-flex items-center gap-3">
+                                <span
+                                  style={{
+                                    color:
+                                      sIdx === pillar.cadence!.length - 1
+                                        ? '#FF9B54'
+                                        : '#D4D4D8',
+                                  }}
+                                >
+                                  {step}
+                                </span>
+                                {sIdx < pillar.cadence!.length - 1 && (
+                                  <span aria-hidden="true" className="text-white/25">
+                                    &rarr;
+                                  </span>
+                                )}
+                              </li>
+                            ))}
+                          </ol>
+                        )}
+                      </div>
+
+                      <div className="lg:col-span-7">
+                        {renderVideoStage(
+                          pillar,
+                          idx,
+                          isHovered,
+                          'aspect-[7/4] lg:h-[360px] lg:aspect-auto'
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex h-full flex-col justify-between gap-7">
+                      {renderVideoStage(
+                        pillar,
+                        idx,
+                        isHovered,
+                        'aspect-[16/10] lg:h-[330px] lg:aspect-auto'
+                      )}
+
+                      <div>
+                        <span
+                          className="font-mono text-xs tabular-nums tracking-[0.08em]"
+                          style={{
+                            color: isHovered ? '#F16B0D' : '#A1A1AA',
+                            transition: 'color 240ms ease',
+                          }}
+                        >
+                          {pillar.index}
+                        </span>
+
+                        <h3 className="mt-3 text-xl font-normal leading-[1.15] tracking-[-0.025em] text-foreground sm:text-2xl lg:text-[1.85rem]">
+                          {pillar.title}
+                        </h3>
+
+                        <p className="mt-3 max-w-[52ch] text-sm leading-[1.7] text-[#D4D4D8] sm:text-[15px]">
+                          {pillar.description}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </div>
       </div>
     </section>
   );

@@ -91,6 +91,8 @@ export default function Copy({
             const maskEl = m as HTMLElement;
             maskEl.style.paddingInline = '0.04em';
             maskEl.style.marginInline = '-0.04em';
+            maskEl.style.paddingBottom = '0.18em';
+            maskEl.style.marginBottom = '-0.18em';
             maskEl.style.boxSizing = 'content-box';
           });
           splitsRef.current.push(split);
@@ -98,6 +100,11 @@ export default function Copy({
         });
 
         if (reducedMotion) {
+          splitsRef.current.forEach((s) =>
+            s.masks?.forEach((m) => {
+              (m as HTMLElement).style.overflow = 'visible';
+            })
+          );
           gsap.set(targetsRef.current, {
             yPercent: 0,
             xPercent: 0,
@@ -146,6 +153,13 @@ export default function Copy({
           stagger: computedStagger,
           ease: 'power3.out',
           delay,
+          onComplete: () => {
+            splitsRef.current.forEach((s) =>
+              s.masks?.forEach((m) => {
+                (m as HTMLElement).style.overflow = 'visible';
+              })
+            );
+          },
         };
 
         if (onComplete) {

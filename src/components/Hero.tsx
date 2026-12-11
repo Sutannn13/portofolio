@@ -595,7 +595,7 @@ export default function Hero() {
     <section ref={heroRef} className="relative w-full h-[300vh]" id="hero">
       <div
         ref={containerRef}
-        className="w-full h-screen sticky top-0 hero-container z-2 overflow-hidden"
+        className="w-full h-dvh sticky top-0 hero-container z-2 overflow-hidden"
         style={{
           backgroundColor: '#180d08',
           backgroundImage: `
@@ -609,16 +609,16 @@ export default function Hero() {
         {/* Inner Depth Stage — owns forward Z-axis portal arrival without colliding with ScrollTrigger scale */}
         <div
           ref={stageRef}
-          className="relative z-[2] w-full h-full flex justify-between items-center px-[4vw] max-[1025px]:px-[5vw] max-[1025px]:items-start max-[1025px]:pt-[30vw]"
+          className="relative z-[2] w-full h-full flex justify-between items-center px-[4vw] max-[1025px]:px-[5vw] max-[1025px]:items-start max-[1025px]:pt-[clamp(80px,18dvh,220px)] [@media(max-height:500px)]:items-center [@media(max-height:500px)]:pt-14"
         >
           <div
             ref={textParallaxRef}
-            className="w-full h-fit flex justify-between relative z-10 pointer-events-none max-[1025px]:flex-col max-[1025px]:gap-8"
+            className="w-full h-fit flex justify-between relative z-10 pointer-events-none max-[1025px]:flex-col max-[1025px]:gap-8 [@media(max-height:500px)]:flex-row [@media(max-height:500px)]:items-center [@media(max-height:500px)]:gap-4"
           >
-            <div className="w-[42vw] max-w-[520px] max-[1025px]:w-[65%] max-md:w-full flex flex-col gap-1 pointer-events-auto select-none">
+            <div className="w-[42vw] max-w-[520px] max-[1025px]:w-[65%] max-md:w-full [@media(max-height:500px)]:w-[48%] flex flex-col gap-1 pointer-events-auto select-none">
               <div
                 ref={line1Ref}
-                className="w-full h-[110px] sm:h-[130px] md:h-[150px] lg:h-[170px] opacity-0 will-change-[transform,opacity]"
+                className="w-full h-[110px] sm:h-[130px] md:h-[150px] lg:h-[170px] [@media(max-height:500px)]:h-[76px] opacity-0 will-change-[transform,opacity]"
               >
                 <TechText
                   text="SUTAN ARLIE"
@@ -643,7 +643,7 @@ export default function Hero() {
               </div>
               <div
                 ref={line2Ref}
-                className="w-full h-[55px] sm:h-[65px] md:h-[80px] lg:h-[95px] opacity-0 will-change-[transform,opacity]"
+                className="w-full h-[55px] sm:h-[65px] md:h-[80px] lg:h-[95px] [@media(max-height:500px)]:h-[44px] opacity-0 will-change-[transform,opacity]"
               >
                 <TechText
                   text="FULL-STACK & AI"
@@ -670,7 +670,7 @@ export default function Hero() {
             </div>
             <div
               ref={subCopyRef}
-              className="w-[12%] min-w-[140px] flex flex-col justify-between text-end text-[1.25vw] leading-[1.15] py-[2vw] max-[1025px]:w-[50%] max-[1025px]:text-[3.5vw] max-[1025px]:text-start max-[1025px]:flex-col-reverse max-md:text-[4.5vw] max-md:gap-[7vw] max-[1025px]:gap-20 max-md:py-0 will-change-[transform,opacity]"
+              className="w-[12%] min-w-[140px] flex flex-col justify-between text-end text-[1.25vw] leading-[1.15] py-[2vw] max-[1025px]:w-[50%] max-[1025px]:text-[3.5vw] max-[1025px]:text-start max-[1025px]:flex-col-reverse max-md:text-[4.5vw] max-md:gap-[7vw] max-[1025px]:gap-20 max-md:py-0 [@media(max-height:500px)]:w-auto [@media(max-height:500px)]:gap-4 [@media(max-height:500px)]:text-sm [@media(max-height:500px)]:text-end will-change-[transform,opacity]"
             >
               <p className="text-white">
                 Scalable Web &
@@ -710,7 +710,7 @@ export default function Hero() {
         data-paused="true"
         className="absolute inset-0 w-full h-full bg-[#070707]"
       >
-        <div className="w-full h-screen sticky top-0 px-[4vw] overflow-hidden">
+        <div className="w-full h-dvh sticky top-0 px-[4vw] overflow-hidden">
           <div ref={marqueeInnerRef} className="w-full h-full flex justify-between">
             {MARQUEE_COLUMNS.map((col) => {
               const icons = isMobile ? PORTFOLIO_MOBILE : col.desktopIcons;

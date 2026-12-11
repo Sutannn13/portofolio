@@ -24,11 +24,11 @@ function CloseButton({ onClick }: { onClick: () => void }) {
       type="button"
       onClick={onClick}
       aria-label="Close"
-      className="relative shrink-0 size-14 rounded-full overflow-hidden flex items-center justify-center cursor-pointer max-[1025px]:size-11 max-md:size-9 group"
+      className="relative shrink-0 size-14 rounded-full overflow-hidden flex items-center justify-center cursor-pointer max-[1025px]:size-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D] group"
     >
       <div className="absolute inset-0 w-full h-full bg-linear-to-r from-[#F16B0D] to-[#E61416]" />
-      <span className="absolute h-0.5 z-2 w-4 rounded-full bg-white rotate-45 max-md:w-3 group-hover:rotate-225 duration-500 ease-in-out" />
-      <span className="absolute h-0.5 z-2 w-4 rounded-full bg-white -rotate-45 max-md:w-3 group-hover:rotate-135 duration-500 ease-in-out" />
+      <span className="absolute h-0.5 z-2 w-4 rounded-full bg-white rotate-45 group-hover:rotate-225 duration-500 ease-in-out" />
+      <span className="absolute h-0.5 z-2 w-4 rounded-full bg-white -rotate-45 group-hover:rotate-135 duration-500 ease-in-out" />
     </button>
   );
 }
@@ -137,7 +137,7 @@ export function GetInTouchModalProvider({ children }: { children: ReactNode }) {
             ref={panelRef}
             tabIndex={-1}
             data-lenis-prevent
-            className="gi-panel relative w-full max-w-[75vw] max-h-[85vh] overflow-y-auto rounded-[2vw] bg-[#0c0c0c]/90 backdrop-blur-xl border border-white/10 text-white p-[3vw] max-[1025px]:max-w-[88vw] max-[1025px]:p-8 max-md:max-w-full max-md:max-h-[88dvh] max-md:p-6 max-md:rounded-3xl focus:outline-none overscroll-contain touch-pan-y"
+            className="gi-panel relative w-full max-w-[75vw] max-h-[88dvh] overflow-y-auto rounded-[2vw] bg-[#0c0c0c]/95 backdrop-blur-xl border border-white/10 text-white p-[3vw] max-[1025px]:max-w-[88vw] max-[1025px]:p-8 max-md:max-w-full max-md:max-h-[90dvh] max-md:p-5 max-md:pb-[max(1.5rem,env(safe-area-inset-bottom))] max-md:rounded-3xl focus:outline-none overscroll-contain touch-pan-y"
           >
             <div className="absolute top-[2vw] right-[2vw] max-[1025px]:top-6 max-[1025px]:right-6 max-md:top-4 max-md:right-4 z-10">
               <CloseButton onClick={closeModal} />
@@ -183,8 +183,8 @@ export function GetInTouchModalProvider({ children }: { children: ReactNode }) {
                         type="text"
                         name="name"
                         required
-                        placeholder="Jane Doe"
-                        className="w-full px-5 py-3 rounded-full bg-white/15 border border-white/15 text-white placeholder-white/40 focus:outline-none focus:border-[#F16B0D]"
+                        placeholder="Your full name"
+                        className="w-full px-5 py-3 rounded-full bg-white/15 border border-white/15 text-base text-white placeholder-white/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D] focus:border-[#F16B0D]"
                       />
                     </div>
                     <div>
@@ -193,8 +193,8 @@ export function GetInTouchModalProvider({ children }: { children: ReactNode }) {
                         type="email"
                         name="email"
                         required
-                        placeholder="jane@example.com"
-                        className="w-full px-5 py-3 rounded-full bg-white/15 border border-white/15 text-white placeholder-white/40 focus:outline-none focus:border-[#F16B0D]"
+                        placeholder="name@company.com"
+                        className="w-full px-5 py-3 rounded-full bg-white/15 border border-white/15 text-base text-white placeholder-white/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D] focus:border-[#F16B0D]"
                       />
                     </div>
                     <div>

@@ -6,10 +6,6 @@ export const metadata: Metadata = {
   metadataBase: new URL("https://sutan.dev"),
   title: siteContent.metadata.title,
   description: siteContent.metadata.description,
-  icons: {
-    icon: [{ url: "/favicon.svg", type: "image/svg+xml" }],
-    apple: [{ url: "/apple-icon.svg", type: "image/svg+xml" }],
-  },
   openGraph: {
     title: siteContent.metadata.og.title,
     description: siteContent.metadata.og.description,

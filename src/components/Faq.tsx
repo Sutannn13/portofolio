@@ -140,9 +140,12 @@ export default function Faq() {
   };
 
   return (
-    <section className="w-screen py-[6vw] px-[10vw] relative bg-[#070707] text-white max-[1025px]:px-[5vw]">
+    <section
+      id="faq"
+      className="w-full overflow-x-clip py-[6vw] px-[10vw] relative bg-[#070707] text-white max-[1025px]:px-[5vw] max-md:py-16"
+    >
       <Copy stagger={0.015}>
-        <h2 className="text-[5.5vw] text-center mb-[6vw] max-[1025px]:text-[7vw] max-md:text-[9vw]">
+        <h2 className="text-[clamp(2rem,5.5vw,5.2rem)] leading-[1.12] text-center mb-10 sm:mb-[6vw]">
           Frequently Asked Questions
         </h2>
       </Copy>
@@ -158,20 +161,20 @@ export default function Faq() {
               }}
               className="opacity-0"
             >
-              <div className="border-b border-white/10 py-8 group max-md:py-5">
+              <div className="border-b border-white/10 py-6 sm:py-8 group">
                 <button
                   type="button"
                   onClick={() => toggleAccordion(i)}
                   aria-expanded={isOpen}
-                  className="flex items-center justify-between gap-6 w-full text-left cursor-pointer max-md:gap-4"
+                  className="flex min-h-[44px] items-center justify-between gap-4 sm:gap-6 w-full text-left cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D]"
                 >
-                  <span className="text-[1.5vw] font-normal max-[1025px]:text-[2.6vw] max-md:text-[4.2vw]">
+                  <span className="text-[clamp(1rem,1.5vw,1.35rem)] leading-[1.35] font-normal">
                     {faq.question}
                   </span>
-                  <div className="relative shrink-0 size-14 rounded-full overflow-hidden flex items-center justify-center transition-colors duration-300 ease-out border border-white/20 max-[1025px]:size-11 max-md:size-9">
-                    <span className="absolute h-[2px] z-2 w-4 rounded-full bg-white max-md:w-3" />
+                  <div className="relative shrink-0 size-11 lg:size-14 rounded-full overflow-hidden flex items-center justify-center transition-colors duration-300 ease-out border border-white/20">
+                    <span className="absolute h-[2px] z-2 w-3.5 lg:w-4 rounded-full bg-white" />
                     <span
-                      className={`absolute h-[2px] z-2 w-4 rounded-full bg-white transition-transform duration-300 ease-out max-md:w-3 ${
+                      className={`absolute h-[2px] z-2 w-3.5 lg:w-4 rounded-full bg-white transition-transform duration-300 ease-out ${
                         isOpen ? 'rotate-0' : 'rotate-90'
                       }`}
                     />
@@ -193,7 +196,7 @@ export default function Faq() {
                   }}
                   className="transition-none"
                 >
-                  <div className="pt-4 text-white/70 text-[1.15vw] leading-[1.6] w-[80%] max-[1025px]:text-[2.2vw] max-[1025px]:w-full max-md:text-[3.5vw]">
+                  <div className="pt-4 text-white/75 text-[clamp(0.9rem,1.15vw,1.08rem)] leading-[1.65] w-[80%] max-[1025px]:w-full">
                     {faq.answer}
                   </div>
                 </div>
