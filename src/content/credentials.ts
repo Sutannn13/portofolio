@@ -50,6 +50,29 @@ export const CERTS: Certification[] = [
   },
 ];
 
+export interface TechToolMeta {
+  iconSrc: string;
+  role: string;
+  iconClassName?: string;
+}
+
+export const TECH_TOOL_META: Record<string, TechToolMeta> = {
+  PHP: { iconSrc: '/tech-icons/php.svg', role: 'Server Language' },
+  Laravel: { iconSrc: '/tech-icons/laravel.svg', role: 'PHP Framework' },
+  'Next.js': { iconSrc: '/tech-icons/nextjs.svg', role: 'React Framework' },
+  'Vue.js': { iconSrc: '/tech-icons/vuejs.svg', role: 'UI Framework' },
+  Cloudflare: { iconSrc: '/tech-icons/cloudflare.png', role: 'Edge & Cloud' },
+  PostgreSQL: { iconSrc: '/tech-icons/postgresql.svg', role: 'Relational DB' },
+  MySQL: {
+    iconSrc: '/tech-icons/mysql.svg',
+    role: 'SQL Database',
+    iconClassName: 'brightness-150 saturate-125',
+  },
+  Antigravity: { iconSrc: '/tech-icons/antigravity.png', role: 'Agentic IDE' },
+  OpenCode: { iconSrc: '/tech-icons/opencode.png', role: 'AI Coding CLI' },
+  '9Router': { iconSrc: '/tech-icons/9router.png', role: 'LLM Router' },
+};
+
 export const TECH_GROUPS = [
   {
     label: 'Full-Stack & Cloud',

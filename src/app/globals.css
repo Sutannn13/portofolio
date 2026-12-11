@@ -85,6 +85,17 @@
   --font-host-grotesk: "Host Grotesk", "Host Grotesk Fallback";
   --background: #050505;
   --foreground: #ffffff;
+  --surface-obsidian: #070707;
+  --surface-tray: #0d0d10;
+  --surface-tile: #131317;
+  --surface-well: #1a1a20;
+  --surface-plate-paper: #f4f3ef;
+  --surface-accent-tint: #241308;
+  --accent: #f16b0d;
+  --accent-soft: #ff9b54;
+  --ink-strong: #e4e4e7;
+  --ink-secondary: #d4d4d8;
+  --ink-muted: #a1a1aa;
   --radius-3xl: 1.5rem;
   --radius-4xl: 2rem;
 }
@@ -92,6 +103,17 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-surface-obsidian: var(--surface-obsidian);
+  --color-surface-tray: var(--surface-tray);
+  --color-surface-tile: var(--surface-tile);
+  --color-surface-well: var(--surface-well);
+  --color-surface-plate-paper: var(--surface-plate-paper);
+  --color-surface-accent-tint: var(--surface-accent-tint);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-ink-strong: var(--ink-strong);
+  --color-ink-secondary: var(--ink-secondary);
+  --color-ink-muted: var(--ink-muted);
   --font-sans: var(--font-host-grotesk), sans-serif;
 }
 
@@ -552,24 +574,121 @@ html.lenis.lenis-stopped {
   transition-delay: calc(0.13s + var(--char-idx, 0) * 0.042s);
 }
 
-/* ---------- Credential folders panel transition ---------- */
-@keyframes folder-panel-in {
+/* Credential folders unpack (1.5s) and reverse retract choreography */
+@keyframes folder-sweep-1500 {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes folio-plate-riffle {
+  0%,
+  12% {
+    transform: translate3d(var(--plate-x, 0px), var(--plate-y, 0px), 0)
+      rotate(var(--plate-rot, 0deg)) scale(0.95);
+    opacity: 0.72;
+  }
+  36% {
+    transform: translate3d(var(--plate-x, 0px), calc(var(--plate-y, 0px) - 24px), 0)
+      rotate(calc(var(--plate-rot, 0deg) * 0.45)) scale(1.07);
+    opacity: 1;
+  }
+  68% {
+    transform: translate3d(var(--plate-x, 0px), calc(var(--plate-y, 0px) - 4px), 0)
+      rotate(var(--plate-rot, 0deg)) scale(1);
+    opacity: 0.94;
+  }
+  100% {
+    transform: translate3d(var(--plate-x, 0px), var(--plate-y, 0px), 0)
+      rotate(var(--plate-rot, 0deg)) scale(0.96);
+    opacity: 0.8;
+  }
+}
+
+@keyframes folder-stage-fade-in {
   from {
     opacity: 0;
-    transform: translateY(16px);
+    transform: translate3d(0, 12px, 0) scale(0.985);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
-.folder-panel {
-  animation: folder-panel-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+@keyframes folder-item-deal {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0) scale(0.965);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes folder-item-retract {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, -16px, 0) scale(0.955);
+  }
+}
+
+@keyframes folder-readout-tick {
+  from {
+    opacity: 0.35;
+    transform: translate3d(0, 4px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.folder-sweep-bar {
+  transform-origin: left center;
+  animation: folder-sweep-1500 1500ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform;
+}
+
+.folio-deck-stage {
+  animation: folder-stage-fade-in 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.folio-plate {
+  animation: folio-plate-riffle 1320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--plate-idx, 0) * 140ms);
+  will-change: transform, opacity;
+}
+
+.folder-readout-tick {
+  animation: folder-readout-tick 210ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.folder-item-deal {
+  animation: folder-item-deal 440ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--item-idx, 0) * 44ms);
+}
+
+.folder-item-retract {
+  animation: folder-item-retract 260ms cubic-bezier(0.4, 0, 1, 1) both;
+  animation-delay: calc(var(--item-rev, 0) * 24ms);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .folder-panel {
+  .folder-sweep-bar,
+  .folio-deck-stage,
+  .folio-plate,
+  .folder-readout-tick,
+  .folder-item-deal,
+  .folder-item-retract {
     animation: none;
   }
 }
