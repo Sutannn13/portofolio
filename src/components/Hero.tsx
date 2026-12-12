@@ -166,30 +166,30 @@ export default function Hero() {
     // Stage initial hidden state on GPU-only properties aligned to forward Z-axis arrival (scale < 1 -> 1).
     if (stageRef.current && !prefersReducedMotion) {
       gsap.set(stageRef.current, {
-        scale: 0.94,
-        y: 12,
+        scale: 0.955,
+        y: 10,
         force3D: true,
         willChange: 'transform',
       });
     }
     if (line1Ref.current) {
-      gsap.set(line1Ref.current, { opacity: 0, y: prefersReducedMotion ? 0 : 18, force3D: true });
+      gsap.set(line1Ref.current, { opacity: 0, y: prefersReducedMotion ? 0 : 14, force3D: true });
     }
     if (line2Ref.current) {
-      gsap.set(line2Ref.current, { opacity: 0, y: prefersReducedMotion ? 0 : 14, force3D: true });
+      gsap.set(line2Ref.current, { opacity: 0, y: prefersReducedMotion ? 0 : 12, force3D: true });
     }
     if (subCopyRef.current) {
       gsap.set(subCopyRef.current, { opacity: 1 });
       const items = getSubCopyItems();
       if (items.length) {
-        gsap.set(items, { opacity: 0, y: prefersReducedMotion ? 0 : 12, force3D: true });
+        gsap.set(items, { opacity: 0, y: prefersReducedMotion ? 0 : 10, force3D: true });
       }
     }
     if (revealImgRef.current) {
       gsap.set(revealImgRef.current, {
         opacity: 0,
-        scale: prefersReducedMotion ? 1 : 0.93,
-        y: prefersReducedMotion ? 0 : 24,
+        scale: prefersReducedMotion ? 1 : 0.945,
+        y: prefersReducedMotion ? 0 : 18,
         force3D: true,
         willChange: 'transform,opacity',
       });
@@ -273,22 +273,22 @@ export default function Hero() {
         },
       });
 
-      // 1. Forward Z-axis stage arrival (0.94 -> 1.0) continuing Preloader camera momentum seamlessly.
+      // 1. Continuous decelerating Z-axis arrival catching the Preloader portal camera's forward momentum.
       if (stageRef.current) {
         tl.to(
           stageRef.current,
           {
             scale: 1,
             y: 0,
-            duration: isQuick ? 0.68 : 0.88,
-            ease: 'expo.out',
+            duration: isQuick ? 0.72 : 1.24,
+            ease: 'power3.out',
             force3D: true,
           },
           0
         );
       }
 
-      // 2. Hero portrait rides forward right through the opening portal before TechText wakes up.
+      // 2. Hero portrait glides forward inside the cross-dissolve with zero dead orange pause.
       if (revealImgRef.current) {
         tl.to(
           revealImgRef.current,
@@ -296,19 +296,19 @@ export default function Hero() {
             opacity: 1,
             scale: 1,
             y: 0,
-            duration: isQuick ? 0.76 : 0.94,
-            ease: 'expo.out',
+            duration: isQuick ? 0.78 : 1.14,
+            ease: 'power3.out',
             force3D: true,
           },
-          0.04
+          0
         );
       }
 
-      // On portal handoff, wait until WebGL stops rendering (t = 0.42s) before starting 2D Canvas TechText
-      // so WebGL PBR and TechText particles never compete for GPU frames.
-      const typeBase = isQuick ? 0.12 : 0.42;
+      // Overlap typography and header arrival right into the 0.96s cross-dissolve (0.12s)
+      // so the full Hero composition materializes together rather than trickling in late.
+      const typeBase = isQuick ? 0.08 : 0.12;
 
-      // 3. Primary headline ("SUTAN ARLIE") enters cleanly after WebGL has fully stopped.
+      // 3. Primary headline ("SUTAN ARLIE") enters cleanly alongside the portrait.
       tl.call(() => setStartH1(true), undefined, typeBase);
       if (line1Ref.current) {
         tl.to(
@@ -316,16 +316,16 @@ export default function Hero() {
           {
             opacity: 1,
             y: 0,
-            duration: isQuick ? 0.64 : 0.72,
-            ease: 'expo.out',
+            duration: isQuick ? 0.66 : 0.9,
+            ease: 'power3.out',
             force3D: true,
           },
           typeBase
         );
       }
 
-      // 4. Secondary headline ("FULL-STACK & AI") assembles using pre-warmed cells.
-      const h2At = typeBase + 0.12;
+      // 4. Secondary headline ("FULL-STACK & AI") follows tightly in cadence.
+      const h2At = typeBase + 0.08;
       tl.call(() => setStartH2(true), undefined, h2At);
       if (line2Ref.current) {
         tl.to(
@@ -333,8 +333,8 @@ export default function Hero() {
           {
             opacity: 1,
             y: 0,
-            duration: isQuick ? 0.64 : 0.72,
-            ease: 'expo.out',
+            duration: isQuick ? 0.66 : 0.9,
+            ease: 'power3.out',
             force3D: true,
           },
           h2At
@@ -342,24 +342,24 @@ export default function Hero() {
       }
 
       // 5. Right editorial sub-copy settles in with restrained stagger.
-      const subAt = typeBase + 0.18;
+      const subAt = typeBase + 0.12;
       if (subItems.length) {
         tl.to(
           subItems,
           {
             opacity: 1,
             y: 0,
-            duration: isQuick ? 0.58 : 0.68,
-            stagger: 0.07,
-            ease: 'expo.out',
+            duration: isQuick ? 0.62 : 0.84,
+            stagger: 0.055,
+            ease: 'power3.out',
             force3D: true,
           },
           subAt
         );
       }
 
-      // 6. Top navigation bar glides smoothly into place (already staged at opacity 0 -> zero flash).
-      const headerAt = typeBase + 0.24;
+      // 6. Top navigation bar glides smoothly into place right inside the dissolve settle.
+      const headerAt = typeBase + 0.06;
       const headerEl = document.getElementById('header');
       if (headerEl) {
         tl.to(
@@ -368,8 +368,8 @@ export default function Hero() {
             y: 0,
             yPercent: 0,
             opacity: 1,
-            duration: isQuick ? 0.58 : 0.68,
-            ease: 'expo.out',
+            duration: isQuick ? 0.6 : 0.88,
+            ease: 'power3.out',
             overwrite: 'auto',
             force3D: true,
           },
@@ -377,8 +377,8 @@ export default function Hero() {
         );
       }
 
-      // 7. Guarantee Lenis smooth scroll is unlocked immediately once portal handoff completes.
-      tl.call(() => lenisRef.current?.start(), undefined, isQuick ? 0.05 : 0.44);
+      // 7. Unlock Lenis smooth scroll cleanly once the cross-dissolve finishes clearing.
+      tl.call(() => lenisRef.current?.start(), undefined, isQuick ? 0.05 : 1.05);
     };
 
     const onHandoff = (e: Event) => {

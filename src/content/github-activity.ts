@@ -1247,6 +1247,34 @@ function readCachedTelemetry(ignoreTtl = false): GitHubDashboardData | null {
   return null;
 }
 
+// Extracts a 55-day window of real contribution intensity levels (0..4) for the 5x11 3D transition monolith grid,
+// anchored to the user's most recent active day so quiet trailing calendar gaps never leave the sculpture barren.
+export function getLatest55ContributionTiers(): number[] {
+  const source = readCachedTelemetry(true) ?? VERIFIED_GITHUB_FALLBACK;
+  const days = source.contributions;
+  if (!days.length) return new Array<number>(55).fill(0);
+
+  let lastActiveIdx = days.length - 1;
+  for (let i = days.length - 1; i >= 0; i -= 1) {
+    if ((days[i]?.level ?? 0) > 0 || (days[i]?.count ?? 0) > 0) {
+      lastActiveIdx = i;
+      break;
+    }
+  }
+
+  const endIdx = Math.min(days.length, Math.max(55, lastActiveIdx + 1));
+  const startIdx = Math.max(0, endIdx - 55);
+  const windowDays = days.slice(startIdx, endIdx);
+
+  const tiers = new Array<number>(55).fill(0);
+  const offset = 55 - windowDays.length;
+  for (let i = 0; i < windowDays.length; i += 1) {
+    const day = windowDays[i];
+    tiers[offset + i] = Math.min(4, Math.max(0, day?.level ?? 0));
+  }
+  return tiers;
+}
+
 function writeCachedTelemetry(data: GitHubDashboardData) {
   if (!data.isLive) return;
   const now = Date.now();

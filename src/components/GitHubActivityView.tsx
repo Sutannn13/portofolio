@@ -586,6 +586,7 @@ export default function GitHubActivityView() {
   );
 
   const mainRef = useRef<HTMLElement | null>(null);
+  const headerRef = useRef<HTMLElement | null>(null);
   const heroBentoRef = useRef<HTMLDivElement | null>(null);
   const lastSyncAtRef = useRef<number>(0);
   const statValueRefs = useRef<Array<HTMLSpanElement | null>>([]);
@@ -634,7 +635,8 @@ export default function GitHubActivityView() {
       }, pollMs);
     };
 
-    void syncNow(true).finally(scheduleNext);
+    // Reuse parallel prefetch warmed during the 3D transition (cold direct loads still fetch fresh immediately)
+    void syncNow(false).finally(scheduleNext);
 
     const handleWakeSync = () => {
       if (document.visibilityState === 'visible') {
@@ -653,16 +655,46 @@ export default function GitHubActivityView() {
     };
   }, []);
 
-  // Synchronize hero reveal with the 4-second 3D transition handoff when arriving from /
+  // Synchronize hero reveal with the 4.15s 3D transition handoff when arriving from /
   useEffect(() => {
     if (heroReady) return;
     const reveal = () => setHeroReady(true);
     window.addEventListener('ppt:arrive', reveal, { once: true });
-    const safetyTimer = window.setTimeout(reveal, 5200);
+    const safetyTimer = window.setTimeout(reveal, 7000);
     return () => {
       window.removeEventListener('ppt:arrive', reveal);
       window.clearTimeout(safetyTimer);
     };
+  }, [heroReady]);
+
+  // Pre-stage Activity Hero elements hidden behind the 3D transition so they glide in cleanly on handoff
+  // without ever flashing opacity 1 -> 0 -> 1 inside the opening optical iris.
+  useEffect(() => {
+    if (heroReady || !mainRef.current) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    if (headerRef.current) {
+      gsap.set(headerRef.current, { y: -8, opacity: 0, force3D: true });
+    }
+    const q = gsap.utils.selector(mainRef);
+    gsap.set(q('.gh-hero-eyebrow'), { y: 10, opacity: 0, force3D: true });
+    gsap.set(q('.gh-hero-mask'), { y: 14, opacity: 0, force3D: true });
+    gsap.set(q('.gh-hero-rule'), {
+      scaleX: 0,
+      opacity: 0.35,
+      transformOrigin: 'left center',
+      force3D: true,
+    });
+    gsap.set(q('.gh-hero-bento'), { y: 18, scale: 0.985, opacity: 0, force3D: true });
+    gsap.set(q('.gh-profile-item'), { y: 12, opacity: 0, force3D: true });
+    gsap.set(q('.gh-kpi-tile'), { y: 14, opacity: 0, force3D: true });
+    gsap.set(q('.gh-spark-bar'), {
+      scaleY: 0,
+      opacity: 0.3,
+      transformOrigin: 'bottom center',
+      force3D: true,
+    });
+    gsap.set(q('.gh-kpi-glyph'), { scale: 0.88, opacity: 0, force3D: true });
   }, [heroReady]);
 
   const heroTelemetry = useMemo(() => {
@@ -813,7 +845,7 @@ export default function GitHubActivityView() {
     el.style.setProperty('--hy', `${Math.round(e.clientY - rect.top)}px`);
   }, []);
 
-  // GSAP Bespoke Architectural Hero Sequence + Below-the-Fold ScrollTrigger Choreography
+  // GSAP Bespoke Architectural Hero Sequence + Deferred Below-the-Fold ScrollTrigger Choreography
   useEffect(() => {
     if (!heroReady || !mainRef.current) return;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -821,6 +853,9 @@ export default function GitHubActivityView() {
       heroIntroDoneRef.current = true;
       return;
     }
+
+    let scrollCtx: gsap.Context | null = null;
+    let deferTimer: number | null = null;
 
     const ctx = gsap.context(() => {
       const tl = gsap.timeline({
@@ -830,24 +865,33 @@ export default function GitHubActivityView() {
         },
       });
 
+      if (headerRef.current) {
+        tl.fromTo(
+          headerRef.current,
+          { y: -8, opacity: 0 },
+          { y: 0, opacity: 1, duration: 0.78, force3D: true, clearProps: 'transform,opacity' },
+          0
+        );
+      }
+
       tl.fromTo(
         '.gh-hero-eyebrow',
         { y: 10, opacity: 0 },
-        { y: 0, opacity: 1, duration: 0.48, clearProps: 'transform,opacity' },
+        { y: 0, opacity: 1, duration: 0.64, force3D: true, clearProps: 'transform,opacity' },
         0.04
       );
 
       tl.fromTo(
         '.gh-hero-mask',
-        { y: 16, opacity: 0, clipPath: 'inset(0% 0% 100% 0%)' },
+        { y: 14, opacity: 0 },
         {
           y: 0,
           opacity: 1,
-          clipPath: 'inset(0% 0% 0% 0%)',
-          duration: 0.66,
-          clearProps: 'transform,opacity,clipPath',
+          duration: 0.78,
+          force3D: true,
+          clearProps: 'transform,opacity',
         },
-        0.12
+        0.1
       );
 
       tl.fromTo(
@@ -856,9 +900,10 @@ export default function GitHubActivityView() {
         {
           scaleX: 1,
           opacity: 1,
-          duration: 0.78,
+          duration: 0.9,
           ease: 'power3.inOut',
           transformOrigin: 'left center',
+          force3D: true,
           clearProps: 'transform,opacity',
         },
         0.14
@@ -866,41 +911,44 @@ export default function GitHubActivityView() {
 
       tl.fromTo(
         '.gh-hero-bento',
-        { y: 20, opacity: 0, clipPath: 'inset(0% 0% 6% 0% round 24px)' },
+        { y: 18, scale: 0.985, opacity: 0 },
         {
           y: 0,
+          scale: 1,
           opacity: 1,
-          clipPath: 'inset(0% 0% 0% 0% round 24px)',
-          duration: 0.76,
-          clearProps: 'transform,opacity,clipPath',
+          duration: 0.92,
+          force3D: true,
+          clearProps: 'transform,opacity',
         },
-        0.2
+        0.14
       );
 
       tl.fromTo(
         '.gh-profile-item',
-        { y: 14, opacity: 0 },
+        { y: 12, opacity: 0 },
         {
           y: 0,
           opacity: 1,
-          duration: 0.56,
+          duration: 0.68,
           stagger: 0.06,
+          force3D: true,
           clearProps: 'transform,opacity',
         },
-        0.34
+        0.3
       );
 
       tl.fromTo(
         '.gh-kpi-tile',
-        { y: 16, opacity: 0 },
+        { y: 14, opacity: 0 },
         {
           y: 0,
           opacity: 1,
-          duration: 0.58,
-          stagger: 0.07,
+          duration: 0.72,
+          stagger: 0.075,
+          force3D: true,
           clearProps: 'transform,opacity',
         },
-        0.36
+        0.32
       );
 
       tl.fromTo(
@@ -909,12 +957,13 @@ export default function GitHubActivityView() {
         {
           scaleY: 1,
           opacity: 1,
-          duration: 0.52,
+          duration: 0.62,
           stagger: 0.028,
           transformOrigin: 'bottom center',
+          force3D: true,
           clearProps: 'transform,opacity',
         },
-        0.52
+        0.5
       );
 
       tl.fromTo(
@@ -923,11 +972,12 @@ export default function GitHubActivityView() {
         {
           scale: 1,
           opacity: 1,
-          duration: 0.44,
+          duration: 0.54,
           stagger: 0.06,
+          force3D: true,
           clearProps: 'transform,opacity',
         },
-        0.54
+        0.52
       );
 
       // 60fps direct-DOM tabular counter roll-up (zero React re-renders per frame)
@@ -940,7 +990,7 @@ export default function GitHubActivityView() {
           proxy,
           {
             value: initialTarget,
-            duration: 0.92 + idx * 0.06,
+            duration: 1.08 + idx * 0.07,
             ease: 'power3.out',
             onUpdate: () => {
               el.textContent = Math.round(proxy.value).toLocaleString('en-US');
@@ -950,32 +1000,44 @@ export default function GitHubActivityView() {
               el.textContent = settled.toLocaleString('en-US');
             },
           },
-          0.4 + idx * 0.065
-        );
-      });
-
-      const revealSections = mainRef.current?.querySelectorAll('.gh-scroll-reveal');
-      revealSections?.forEach((section) => {
-        gsap.fromTo(
-          section,
-          { y: 24, opacity: 0 },
-          {
-            y: 0,
-            opacity: 1,
-            duration: 0.68,
-            ease: 'power3.out',
-            clearProps: 'transform,opacity',
-            scrollTrigger: {
-              trigger: section,
-              start: 'top 88%',
-              once: true,
-            },
-          }
+          0.38 + idx * 0.065
         );
       });
     }, mainRef);
 
-    return () => ctx.revert();
+    // Defer below-the-fold ScrollTrigger measurements until after the 1.02s 3D optical dissolve finishes
+    // so DOM layout reads never steal GPU frames during arrival.
+    deferTimer = window.setTimeout(() => {
+      if (!mainRef.current) return;
+      scrollCtx = gsap.context(() => {
+        const revealSections = mainRef.current?.querySelectorAll('.gh-scroll-reveal');
+        revealSections?.forEach((section) => {
+          gsap.fromTo(
+            section,
+            { y: 22, opacity: 0 },
+            {
+              y: 0,
+              opacity: 1,
+              duration: 0.78,
+              ease: 'power3.out',
+              force3D: true,
+              clearProps: 'transform,opacity',
+              scrollTrigger: {
+                trigger: section,
+                start: 'top 88%',
+                once: true,
+              },
+            }
+          );
+        });
+      }, mainRef);
+    }, 980);
+
+    return () => {
+      if (deferTimer !== null) window.clearTimeout(deferTimer);
+      scrollCtx?.revert();
+      ctx.revert();
+    };
   }, [heroReady]);
 
   const contributionSummary = useMemo(() => {
@@ -1096,7 +1158,10 @@ export default function GitHubActivityView() {
       />
 
       {/* Minimal Sticky Top Navigation */}
-      <header className="sticky top-0 z-50 flex w-full items-center justify-between gap-3 border-b border-white/[0.08] bg-[#070707]/85 px-[5vw] py-3.5 backdrop-blur-xl lg:px-[4vw] lg:py-4">
+      <header
+        ref={headerRef}
+        className="sticky top-0 z-50 flex w-full items-center justify-between gap-3 border-b border-white/[0.08] bg-[#070707]/85 px-[5vw] py-3.5 backdrop-blur-xl lg:px-[4vw] lg:py-4"
+      >
         <Link
           href="/"
           onClick={handleBackToPortfolio}
@@ -1152,7 +1217,7 @@ export default function GitHubActivityView() {
                 </span>
                 <span className="text-[#D4D4D8]">52-Week Ledger</span>
               </div>
-              <Copy start={heroReady} animateOnScroll={false} stagger={0.018} duration={0.6}>
+              <Copy start={heroReady} animateOnScroll={false} stagger={0.022} duration={0.78}>
                 <h1
                   id="activity-page-heading"
                   className="text-[clamp(2.3rem,6.2vw,5.75rem)] font-normal leading-[1.02] tracking-[-0.035em] text-white"

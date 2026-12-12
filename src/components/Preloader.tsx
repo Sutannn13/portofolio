@@ -2,12 +2,11 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { FontLoader } from 'three/examples/jsm/loaders/FontLoader.js';
 import { TextGeometry } from 'three/examples/jsm/geometries/TextGeometry.js';
 import { SVGLoader } from 'three/examples/jsm/loaders/SVGLoader.js';
 import gsap from 'gsap';
 import { useLenis } from 'lenis/react';
-import { HOST_GROTESK_3D_FONT } from '@/lib/hostGrotesk3dFont';
+import { getCachedHostGrotesk3DFont } from '@/lib/hostGrotesk3dFont';
 import {
   createContactGlowMaterial,
   createEmberParticles,
@@ -16,12 +15,13 @@ import {
   createOpticalIrisMaterial,
   createPortalHaloMaterial,
   createShockwaveMaterial,
+  createStudioHorizonMaterial,
 } from '@/lib/preloaderShaders';
 
 const WORDMARK = 'SUTANNN13';
 const ACCENT_FROM = 7;
 const WELCOME_WORD = 'WELCOME';
-const INTRO_DURATION = 8.0;
+const INTRO_DURATION = 6.85;
 
 const GITHUB_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"/></svg>`;
 
@@ -140,7 +140,6 @@ export default function Preloader({ onComplete }: PreloaderProps) {
   const [skip] = useState(() => hasPlayedOnce);
   const [done, setDone] = useState(skip);
   const [showControls, setShowControls] = useState(false);
-  const [isPaused, setIsPaused] = useState(false);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
   const backdropRef = useRef<HTMLDivElement | null>(null);
@@ -158,7 +157,6 @@ export default function Preloader({ onComplete }: PreloaderProps) {
   const handoffRef = useRef(skip);
   const unlockedRef = useRef(skip);
   const skipActionRef = useRef<(() => void) | null>(null);
-  const togglePauseRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     lenisRef.current = lenis;
@@ -173,10 +171,6 @@ export default function Preloader({ onComplete }: PreloaderProps) {
 
   const handleSkipClick = useCallback(() => {
     skipActionRef.current?.();
-  }, []);
-
-  const handlePauseToggle = useCallback(() => {
-    togglePauseRef.current?.();
   }, []);
 
   useEffect(() => {
@@ -240,22 +234,13 @@ export default function Preloader({ onComplete }: PreloaderProps) {
 
     let disposed = false;
     let skipped = false;
-    let paused = false;
     let stopRenderLoop = false;
     let unmountTimer: number | undefined;
-    let pauseKeepAliveId: number | undefined;
     let idleHandle: number | undefined;
     let initRafId = 0;
     let bootTimerId: number | undefined;
     let cleanupScene: (() => void) | null = null;
     let activeTimeline: gsap.core.Timeline | null = null;
-
-    const clearPauseKeepAlive = () => {
-      if (pauseKeepAliveId !== undefined) {
-        window.clearInterval(pauseKeepAliveId);
-        pauseKeepAliveId = undefined;
-      }
-    };
 
     const scheduleDeferredDispose = (delayMs: number) => {
       if (unmountTimer !== undefined) window.clearTimeout(unmountTimer);
@@ -271,37 +256,13 @@ export default function Preloader({ onComplete }: PreloaderProps) {
       }, delayMs);
     };
 
-    const togglePause = () => {
-      if (skipped || unlockedRef.current || !activeTimeline) return;
-      paused = !paused;
-      setIsPaused(paused);
-      if (paused) {
-        activeTimeline.pause();
-        // Refresh Hero's safety watchdog while the user inspects a paused frame.
-        clearPauseKeepAlive();
-        pauseKeepAliveId = window.setInterval(() => {
-          if (paused && !disposed && !skipped && !handoffRef.current) {
-            window.dispatchEvent(new CustomEvent('preloader:ready'));
-          }
-        }, 6000);
-      } else {
-        clearPauseKeepAlive();
-        window.dispatchEvent(new CustomEvent('preloader:ready'));
-        activeTimeline.resume();
-      }
-    };
-    togglePauseRef.current = togglePause;
-
     const triggerSkip = () => {
       if (skipped || unlockedRef.current) return;
       skipped = true;
-      paused = false;
       stopRenderLoop = true;
-      clearPauseKeepAlive();
       window.cancelAnimationFrame(initRafId);
       if (bootTimerId !== undefined) window.clearTimeout(bootTimerId);
       setShowControls(false);
-      setIsPaused(false);
       activeTimeline?.kill();
       if (backdropRef.current) {
         backdropRef.current.style.display = 'none';
@@ -326,12 +287,6 @@ export default function Preloader({ onComplete }: PreloaderProps) {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         triggerSkip();
-      } else if (e.code === 'Space' && document.activeElement !== skipBtnRef.current) {
-        const activeTag = document.activeElement?.tagName;
-        if (activeTag !== 'BUTTON') {
-          e.preventDefault();
-          togglePause();
-        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -385,19 +340,27 @@ export default function Preloader({ onComplete }: PreloaderProps) {
       const cpuCores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 8 : 8;
       const isLowPower = initW < 768 || cpuCores <= 4;
       const enableReflection = !isLowPower;
-      const pixelRatio = Math.min(window.devicePixelRatio || 1, isLowPower ? 1.25 : 1.6);
+      const pixelRatio = Math.min(window.devicePixelRatio || 1, isLowPower ? 1.25 : 1.5);
 
       renderer.setPixelRatio(pixelRatio);
       renderer.setSize(initW, initH, false);
       renderer.setClearColor(0x050505, 1.0);
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.22;
+      renderer.toneMappingExposure = 1.24;
       renderer.shadowMap.enabled = false;
       renderer.localClippingEnabled = true;
 
       const scene = new THREE.Scene();
       const fog = new THREE.Fog(0x050505, 12.5 * vpScale, 12.5 * vpScale + 24);
       scene.fog = fog;
+
+      // Subtle Horological Obsidian Studio horizon backdrop (replaces flat black upper void).
+      const horizonGeo = trackGeo(new THREE.PlaneGeometry(2, 2));
+      const horizonMat = trackMat(createStudioHorizonMaterial());
+      const horizonMesh = new THREE.Mesh(horizonGeo, horizonMat);
+      horizonMesh.frustumCulled = false;
+      horizonMesh.renderOrder = -10;
+      scene.add(horizonMesh);
 
       const envRT = createStudioEnvironment(renderer);
       scene.environment = envRT.texture;
@@ -448,8 +411,7 @@ export default function Preloader({ onComplete }: PreloaderProps) {
         scene.add(reflectStage);
       }
 
-      const fontLoader = new FontLoader();
-      const font = fontLoader.parse(HOST_GROTESK_3D_FONT);
+      const font = getCachedHostGrotesk3DFont();
 
       // Clearcoat physical materials on desktop give machined dual-layer specular sheen; StandardMaterial keeps mobile fast.
       const makeMaterials = (clipPlane: THREE.Plane, isReflectionPass: boolean) => {
@@ -657,6 +619,7 @@ export default function Preloader({ onComplete }: PreloaderProps) {
       const coinRimGeo = trackGeo(
         new THREE.TorusGeometry(COIN_R - 0.022, 0.044, isLowPower ? 14 : 22, isLowPower ? 40 : 60)
       );
+      const coinNotchGeo = trackGeo(new THREE.BoxGeometry(0.028, 0.058, 0.056));
       const coinInnerRingGeo = trackGeo(
         new THREE.TorusGeometry(COIN_R - 0.095, 0.011, 10, isLowPower ? 32 : 48)
       );
@@ -756,7 +719,7 @@ export default function Preloader({ onComplete }: PreloaderProps) {
       if (fgRefl) reflectStage.add(fgRefl);
 
       const wordmark3D = buildWord3D(WORDMARK, 0.8, 0.22, 0.028, 0.017, 0.078, ACCENT_FROM);
-      const coinGap = 0.42;
+      const coinGap = 0.48;
       const pairShiftX = -(COIN_R + coinGap * 0.5);
       wordmark3D.containerMain.position.x = pairShiftX;
       fgMain.add(wordmark3D.containerMain);
@@ -771,7 +734,7 @@ export default function Preloader({ onComplete }: PreloaderProps) {
       const coinEntryX = coinStrikeX - 0.62;
       const coinEndX = wordRightX + coinGap + COIN_R;
       const totalRollSpan = coinEndX - coinEntryX;
-      // Back-solve wheel starting phase so true zero-slip rolling lands the GitHub Octocat upright (0 mod 2pi) at coinEndX.
+      // Back-solve wheel starting phase so outer machined rim lands symmetrically aligned at coinEndX.
       const uprightRollPhase = totalRollSpan / COIN_R;
 
       const buildCoin = (mats: ReturnType<typeof makeMaterials>) => {
@@ -780,13 +743,29 @@ export default function Preloader({ onComplete }: PreloaderProps) {
         const roll = new THREE.Group();
         const flip = new THREE.Group();
         const coreGroup = new THREE.Group();
+        const emblemGimbal = new THREE.Group();
         travel.add(bounce);
         bounce.add(roll);
         roll.add(flip);
         flip.add(coreGroup);
+        coreGroup.add(emblemGimbal);
 
+        const rimGroup = new THREE.Group();
         const rimMesh = new THREE.Mesh(coinRimGeo, mats.coinRim);
-        flip.add(rimMesh);
+        rimGroup.add(rimMesh);
+        // Four subtle caliper notches around the outer rim make physical rolling readable while the Octocat stays upright.
+        for (let i = 0; i < 4; i++) {
+          const angle = (i * Math.PI) / 2;
+          const notch = new THREE.Mesh(coinNotchGeo, mats.chromeSilver);
+          notch.position.set(
+            Math.cos(angle) * (COIN_R - 0.014),
+            Math.sin(angle) * (COIN_R - 0.014),
+            0
+          );
+          notch.rotation.z = angle;
+          rimGroup.add(notch);
+        }
+        flip.add(rimGroup);
 
         coreGroup.add(new THREE.Mesh(coinDiscGeo, mats.coinBody));
 
@@ -803,14 +782,14 @@ export default function Preloader({ onComplete }: PreloaderProps) {
         octoMesh.scale.set(octoScale, octoScale, octoScale);
         octoMesh.rotation.x = Math.PI;
         octoMesh.position.z = COIN_THICK / 2 + 0.015;
-        coreGroup.add(octoMesh);
+        emblemGimbal.add(octoMesh);
 
         const backBadge = new THREE.Mesh(back13Geo, mats.coinRim);
         backBadge.rotation.y = Math.PI;
         backBadge.position.z = -COIN_THICK / 2 - 0.014;
-        coreGroup.add(backBadge);
+        emblemGimbal.add(backBadge);
 
-        return { travel, bounce, roll, flip, coreGroup, rimMesh };
+        return { travel, bounce, roll, flip, coreGroup, emblemGimbal, rimMesh: rimGroup };
       };
 
       const coinMain = buildCoin(matsMain);
@@ -818,7 +797,7 @@ export default function Preloader({ onComplete }: PreloaderProps) {
       const coinRefl = enableReflection && matsRefl ? buildCoin(matsRefl) : null;
       if (coinRefl) reflectStage.add(coinRefl.travel);
 
-      const COIN_LANE_Z = 0.28;
+      const COIN_LANE_Z = 0.44;
 
       const contactGeo = trackGeo(new THREE.PlaneGeometry(1.75, 1.75));
       const contactMat = trackMat(createContactGlowMaterial());
@@ -951,7 +930,7 @@ export default function Preloader({ onComplete }: PreloaderProps) {
       haloMesh.renderOrder = 5;
       scene.add(haloMesh);
 
-      const particles = createEmberParticles(isLowPower ? 80 : 165);
+      const particles = createEmberParticles(isLowPower ? 56 : 150);
       trackGeo(particles.geometry);
       trackMat(particles.material);
       particles.material.uniforms.uPixelRatio.value = pixelRatio;
@@ -976,8 +955,8 @@ export default function Preloader({ onComplete }: PreloaderProps) {
           new THREE.Vector3(0.0, 1.18, 8.85),
           new THREE.Vector3(0.34, 1.42, 5.85),
           new THREE.Vector3(0.0, 1.02, 3.65),
-          new THREE.Vector3(0.0, 0.74, -1.85),
-          new THREE.Vector3(0.0, 0.60, -6.95),
+          new THREE.Vector3(0.0, 0.76, -1.65),
+          new THREE.Vector3(0.0, 0.66, -6.25),
         ],
         false,
         'centripetal'
@@ -997,11 +976,10 @@ export default function Preloader({ onComplete }: PreloaderProps) {
         'centripetal'
       );
 
-      // Monotonic C1 velocity profile mapped directly onto the 7 spline knots (k/6):
-      // glides across knot 2 (0.333) for SUTANNN13 and knot 4 (0.667) for WELCOME without ever stopping dead.
+      // Monotonic C1 velocity profile mapped onto the 7 spline knots for unhurried 6.85s cinema pacing.
       const evaluateCameraS = createMonotonicEvaluator(
-        [0.0, 1.35, 2.66, 3.45, 4.62, 6.28, 7.08, 7.92, 8.0],
-        [0.0, 0.167, 0.318, 0.352, 0.648, 0.686, 0.833, 1.0, 1.0]
+        [0.0, 1.10, 2.28, 2.95, 3.92, 5.15, 5.86, 6.74, 6.85],
+        [0.0, 0.167, 0.318, 0.352, 0.648, 0.686, 0.845, 1.0, 1.0]
       );
 
       // C1-tangent 3D Cubic Bezier launch curve so lift-off from the obsidian floor has zero upward velocity corner.
@@ -1123,6 +1101,7 @@ export default function Preloader({ onComplete }: PreloaderProps) {
         railFade: 0,
         particleOpacity: 0,
         particleWarp: 0,
+        horizonGlow: 0.48,
       };
 
       const irisState = {
@@ -1151,25 +1130,22 @@ export default function Preloader({ onComplete }: PreloaderProps) {
         onComplete: () => {
           if (skipped) return;
           stopRenderLoop = true;
-          clearPauseKeepAlive();
           setShowControls(false);
-          setIsPaused(false);
           dispatchComplete('portal');
           lenisRef.current?.start();
           if (rootRef.current) {
             rootRef.current.style.visibility = 'hidden';
           }
-          scheduleDeferredDispose(1200);
+          scheduleDeferredDispose(1000);
         },
       });
       activeTimeline = tl;
 
-      // Act 1 & 2 (0.00s -> 3.45s): Unbroken ballistic arc -> exact 0.52s rim strike -> parabolic hop -> zero-slip roll beside SUTANNN13.
-      const tImpact = 0.52;
-      const rollFinish = 2.66;
+      // Act 1 & 2 (0.00s -> 2.95s): Weighted ballistic strike -> unhurried zero-slip roll beside SUTANNN13 -> 360 glint.
+      const tImpact = 0.44;
+      const rollFinish = 2.28;
 
-      tl.to(fxState, { particleOpacity: 0.88, duration: 0.95, ease: 'power2.out' }, 0.04)
-        // Incoming horizontal air glide -> exact 0.52s strike at coinStrikeX -> paced sine.inOut roll across SUTANNN13.
+      tl.to(fxState, { particleOpacity: 0.86, horizonGlow: 0.62, duration: 0.68, ease: 'power2.out' }, 0.04)
         .fromTo(
           coinState,
           { x: coinEntryX },
@@ -1181,9 +1157,8 @@ export default function Preloader({ onComplete }: PreloaderProps) {
           { x: coinEndX, duration: rollFinish - tImpact, ease: 'sine.inOut' },
           tImpact
         )
-        // Parabolic gravity descent -> exact 0.52s floor strike -> single damped ballistic hop -> continuous floor roll.
         .to(coinState, { y: COIN_R, duration: tImpact, ease: 'power2.in' }, 0)
-        .to(coinState, { tiltZ: 0, duration: 0.72, ease: 'power2.out' }, 0)
+        .to(coinState, { tiltZ: 0, duration: 0.52, ease: 'power2.out' }, 0)
         .call(
           () => {
             shockMesh.position.set(coinState.x, 0.004, COIN_LANE_Z);
@@ -1192,63 +1167,59 @@ export default function Preloader({ onComplete }: PreloaderProps) {
           tImpact
         )
         .set(fxState, { shockProgress: 0, shockIntensity: 1.55 }, tImpact)
-        .to(fxState, { shockProgress: 1, duration: 1.32, ease: 'expo.out' }, tImpact)
-        .to(fxState, { shockIntensity: 0, duration: 1.22, ease: 'power2.out' }, tImpact + 0.06)
-        // Subtle metallic micro-compression synchronized to exact impact frame.
-        .to(coinState, { sx: 1.08, sy: 0.92, duration: 0.05, ease: 'power2.out' }, tImpact)
-        .to(coinState, { sx: 0.97, sy: 1.03, duration: 0.09, ease: 'sine.out' }, tImpact + 0.05)
-        .to(coinState, { sx: 1, sy: 1, duration: 0.14, ease: 'sine.out' }, tImpact + 0.14)
-        // Authentic parabolic hop and final micro-settle onto the obsidian rail.
-        .to(coinState, { y: COIN_R + 0.34, duration: 0.17, ease: 'power2.out' }, tImpact)
-        .to(coinState, { y: COIN_R, duration: 0.17, ease: 'power2.in' }, tImpact + 0.17)
-        .to(coinState, { y: COIN_R + 0.055, duration: 0.07, ease: 'power2.out' }, tImpact + 0.34)
-        .to(coinState, { y: COIN_R, duration: 0.07, ease: 'power2.in' }, tImpact + 0.41)
-        // Molten rail wakes on impact and traces the rolling contact point across the wordmark.
-        .to(fxState, { railFade: 1, duration: 0.2, ease: 'power2.out' }, tImpact)
+        .to(fxState, { shockProgress: 1, duration: 0.92, ease: 'expo.out' }, tImpact)
+        .to(fxState, { shockIntensity: 0, duration: 0.86, ease: 'power2.out' }, tImpact + 0.04)
+        .to(coinState, { sx: 1.07, sy: 0.93, duration: 0.04, ease: 'power2.out' }, tImpact)
+        .to(coinState, { sx: 0.98, sy: 1.02, duration: 0.07, ease: 'sine.out' }, tImpact + 0.04)
+        .to(coinState, { sx: 1, sy: 1, duration: 0.1, ease: 'sine.out' }, tImpact + 0.11)
+        .to(coinState, { y: COIN_R + 0.30, duration: 0.13, ease: 'power2.out' }, tImpact)
+        .to(coinState, { y: COIN_R, duration: 0.13, ease: 'power2.in' }, tImpact + 0.13)
+        .to(coinState, { y: COIN_R + 0.045, duration: 0.055, ease: 'power2.out' }, tImpact + 0.26)
+        .to(coinState, { y: COIN_R, duration: 0.055, ease: 'power2.in' }, tImpact + 0.315)
+        .to(fxState, { railFade: 1, duration: 0.16, ease: 'power2.out' }, tImpact)
         .to(fxState, { railProgress: 1, duration: rollFinish - tImpact, ease: 'sine.inOut' }, tImpact)
         .to(
           emberLight.position,
           { x: coinEndX + 0.38, y: 0.88, z: 1.32, duration: rollFinish - tImpact, ease: 'sine.inOut' },
           tImpact
         )
-        // Glide coplanar with SUTANNN13 once past '3' and perform a poised gyroscopic 360-degree glint showcase.
-        .to(coinState, { z: 0, duration: 0.38, ease: 'sine.inOut' }, rollFinish - 0.34)
-        .to(coinState, { flipY: Math.PI * 2, duration: 0.78, ease: 'expo.out' }, rollFinish - 0.14)
+        .to(coinState, { z: 0, duration: 0.3, ease: 'sine.inOut' }, rollFinish - 0.28)
+        .to(coinState, { flipY: Math.PI * 2, duration: 0.56, ease: 'expo.out' }, rollFinish - 0.10)
         .to(
           captionOneRef.current,
-          { autoAlpha: 1, y: 0, duration: 0.48, ease: 'expo.out' },
-          rollFinish - 0.22
+          { autoAlpha: 1, y: 0, duration: 0.36, ease: 'expo.out' },
+          rollFinish - 0.18
         );
 
-      // Invert sine.inOut so each monolith emerges at the exact instant the rolling coin passes beneath it.
+      // Invert sine.inOut so each monolith emerges right as the rolling coin passes beneath it.
       const activeRollSpan = Math.max(0.1, coinEndX - coinStrikeX);
       wordmark3D.rigs.forEach((rig) => {
         const worldX = rig.xPos + pairShiftX;
         const ratio = THREE.MathUtils.clamp((worldX - coinStrikeX) / activeRollSpan, 0.01, 0.96);
         const normTime = Math.acos(1 - 2 * ratio) / Math.PI;
-        const tAt = tImpact + normTime * (rollFinish - tImpact) - 0.08;
+        const tAt = tImpact + normTime * (rollFinish - tImpact) - 0.09;
         const posTargets = rig.refl ? [rig.main.position, rig.refl.position] : [rig.main.position];
         const rotTargets = rig.refl ? [rig.main.rotation, rig.refl.rotation] : [rig.main.rotation];
-        tl.to(posTargets, { y: 0, duration: 0.84, ease: 'expo.out' }, Math.max(tImpact, tAt)).to(
+        tl.to(posTargets, { y: 0, duration: 0.58, ease: 'expo.out' }, Math.max(tImpact, tAt)).to(
           rotTargets,
-          { x: 0, y: 0, z: 0, duration: 0.8, ease: 'expo.out' },
+          { x: 0, y: 0, z: 0, duration: 0.54, ease: 'expo.out' },
           Math.max(tImpact, tAt)
         );
       });
 
-      // Act 3 (3.45s -> 6.28s): C1 Cubic Bezier flight -> coplanar Portal blossom -> horological gimbal + WELCOME reveal.
-      const launchAt = 3.45;
-      const arcDur = 0.98;
-      const morphAt = launchAt + arcDur; // 4.43s: exact arrival at (0, PORTAL_Y, PORTAL_Z)
+      // Act 3 (2.95s -> 5.15s): C1 Cubic Bezier flight -> coplanar Portal blossom -> horological gimbal + WELCOME.
+      const launchAt = 2.95;
+      const arcDur = 0.82;
+      const morphAt = launchAt + arcDur; // 3.77s
 
-      tl.to(captionOneRef.current, { autoAlpha: 0, y: -8, duration: 0.36, ease: 'power2.inOut' }, launchAt)
-        .to(fxState, { railFade: 0, duration: 0.56, ease: 'power2.inOut' }, launchAt + 0.04)
+      tl.to(captionOneRef.current, { autoAlpha: 0, y: -8, duration: 0.26, ease: 'power2.inOut' }, launchAt)
+        .to(fxState, { railFade: 0, duration: 0.4, ease: 'power2.inOut' }, launchAt + 0.02)
         .set(coinState, { mode: 1 }, launchAt)
         .to(coinState, { arcT: 1, duration: arcDur, ease: 'power2.inOut' }, launchAt)
         .to(coinState, { flipY: Math.PI * 6, duration: arcDur, ease: 'power2.inOut' }, launchAt)
         .to(
           emberLight.position,
-          { x: 0, y: 1.05, z: PORTAL_Z + 1.45, duration: 1.15, ease: 'power2.inOut' },
+          { x: 0, y: 1.05, z: PORTAL_Z + 1.45, duration: 0.78, ease: 'power2.inOut' },
           launchAt
         );
 
@@ -1256,7 +1227,7 @@ export default function Preloader({ onComplete }: PreloaderProps) {
         const worldX = rig.xPos + pairShiftX;
         const side = worldX < 0 ? -1 : 1;
         const distFromMid = Math.abs(worldX);
-        const tPart = launchAt + 0.08 + Math.min(0.24, idx * 0.022);
+        const tPart = launchAt + 0.04 + Math.min(0.18, idx * 0.016);
         const posTargets = rig.refl ? [rig.main.position, rig.refl.position] : [rig.main.position];
         const rotTargets = rig.refl ? [rig.main.rotation, rig.refl.rotation] : [rig.main.rotation];
         tl.to(
@@ -1265,13 +1236,13 @@ export default function Preloader({ onComplete }: PreloaderProps) {
             x: rig.xPos + side * (3.15 + distFromMid * 0.55),
             y: -1.24,
             z: 0.65,
-            duration: 0.98,
+            duration: 0.66,
             ease: 'power3.inOut',
           },
           tPart
         ).to(
           rotTargets,
-          { y: side * 0.42, x: 0.16, duration: 0.92, ease: 'power3.inOut' },
+          { y: side * 0.42, x: 0.16, duration: 0.62, ease: 'power3.inOut' },
           tPart
         );
       });
@@ -1282,10 +1253,9 @@ export default function Preloader({ onComplete }: PreloaderProps) {
           if (fgRefl) fgRefl.visible = false;
         },
         [],
-        launchAt + 1.32
+        launchAt + 0.88
       );
 
-      // Exact spatial & angular handoff at morphAt (4.43s): coin blossoms into the 3-axis Horological Portal Rig.
       tl.call(
         () => {
           portalMain.root.visible = true;
@@ -1296,11 +1266,12 @@ export default function Preloader({ onComplete }: PreloaderProps) {
         [],
         morphAt - 0.02
       )
-        .set(fxState, { burstProgress: 0, burstIntensity: 1.35 }, morphAt - 0.02)
-        .to(fxState, { burstProgress: 1, duration: 1.15, ease: 'expo.out' }, morphAt - 0.02)
-        .to(fxState, { burstIntensity: 0, duration: 1.05, ease: 'power2.out' }, morphAt + 0.04)
-        .to(coinState, { coreScale: 0.001, rimScale: 1.52, duration: 0.22, ease: 'power2.in' }, morphAt - 0.02)
-        .set(coinState, { visible: 0 }, morphAt + 0.20)
+        .set(fxState, { burstProgress: 0, burstIntensity: 1.38 }, morphAt - 0.02)
+        .to(fxState, { burstProgress: 1, duration: 0.82, ease: 'expo.out' }, morphAt - 0.02)
+        .to(fxState, { burstIntensity: 0, duration: 0.76, ease: 'power2.out' }, morphAt + 0.03)
+        .to(fxState, { horizonGlow: 0.92, duration: 0.72, ease: 'power2.out' }, morphAt)
+        .to(coinState, { coreScale: 0.001, rimScale: 1.52, duration: 0.16, ease: 'power2.in' }, morphAt - 0.02)
+        .set(coinState, { visible: 0 }, morphAt + 0.14)
         .to(
           portalState,
           {
@@ -1310,14 +1281,13 @@ export default function Preloader({ onComplete }: PreloaderProps) {
             gimbalRotY: -0.06,
             gimbalRotZ: -0.78,
             ticksRotZ: 0.46,
-            haloIntensity: 0.9,
-            floorSpill: 0.88,
-            duration: 1.28,
+            haloIntensity: 0.94,
+            floorSpill: 0.92,
+            duration: 0.88,
             ease: 'expo.out',
           },
           morphAt - 0.02
         )
-        // Continuous counter-rotation through showcase and exit so the gyroscope never stalls.
         .to(
           portalState,
           {
@@ -1326,45 +1296,45 @@ export default function Preloader({ onComplete }: PreloaderProps) {
             gimbalRotY: 0,
             gimbalRotZ: -1.86,
             ticksRotZ: 1.12,
-            duration: 3.35,
+            duration: 2.25,
             ease: 'sine.inOut',
           },
-          morphAt + 0.18
+          morphAt + 0.12
         )
-        .to(sweepLight, { intensity: 17, duration: 0.25, ease: 'power2.out' }, morphAt + 0.08)
+        .to(sweepLight, { intensity: 17, duration: 0.2, ease: 'power2.out' }, morphAt + 0.06)
         .fromTo(
           sweepLight.position,
           { x: -5.4, y: 1.48, z: WELCOME_Z + 1.95 },
-          { x: 5.4, y: 1.16, z: WELCOME_Z + 2.05, duration: 1.48, ease: 'sine.inOut' },
-          morphAt + 0.08
+          { x: 5.4, y: 1.16, z: WELCOME_Z + 2.05, duration: 0.98, ease: 'sine.inOut' },
+          morphAt + 0.06
         )
-        .to(sweepLight, { intensity: 4, duration: 0.6, ease: 'sine.out' }, morphAt + 1.25)
+        .to(sweepLight, { intensity: 4, duration: 0.42, ease: 'sine.out' }, morphAt + 0.85)
         .to(
           captionTwoRef.current,
-          { autoAlpha: 1, y: 0, duration: 0.48, ease: 'expo.out' },
-          morphAt + 0.28
+          { autoAlpha: 1, y: 0, duration: 0.36, ease: 'expo.out' },
+          morphAt + 0.18
         );
 
       const welcomeMid = (WELCOME_WORD.length - 1) / 2;
       welcome3D.rigs.forEach((rig, idx) => {
         const distCenter = Math.abs(idx - welcomeMid);
-        const tAt = morphAt + 0.08 + distCenter * 0.064;
+        const tAt = morphAt + 0.05 + distCenter * 0.044;
         const posTargets = rig.refl ? [rig.main.position, rig.refl.position] : [rig.main.position];
         const rotTargets = rig.refl ? [rig.main.rotation, rig.refl.rotation] : [rig.main.rotation];
-        tl.to(posTargets, { y: 0, duration: 0.94, ease: 'expo.out' }, tAt).to(
+        tl.to(posTargets, { y: 0, duration: 0.64, ease: 'expo.out' }, tAt).to(
           rotTargets,
-          { x: 0, duration: 0.88, ease: 'expo.out' },
+          { x: 0, duration: 0.6, ease: 'expo.out' },
           tAt
         );
       });
 
-      // Act 4 (6.28s -> 8.00s): Portal fly-through + GPU premultiplied optical iris into Hero.
-      const exitAt = 6.28;
-      const irisStartAt = 7.24;
-      const handoffAt = 7.36; // Hero stage rises at 7.36s; TechText wakes at 7.36 + 0.42 = 7.78s right as WebGL stops.
+      // Act 4 (5.15s -> 6.85s): Part WELCOME cleanly -> glide through horological bezel -> 1.12s cinema cross-dissolve.
+      const exitAt = 5.15;
+      const dissolveStartAt = 5.52;
+      const handoffAt = 5.56;
 
-      tl.to(captionTwoRef.current, { autoAlpha: 0, y: 8, duration: 0.3, ease: 'power2.inOut' }, exitAt)
-        .to(progressTrackRef.current, { autoAlpha: 0, duration: 0.3, ease: 'power2.out' }, exitAt)
+      tl.to(captionTwoRef.current, { autoAlpha: 0, y: 8, duration: 0.32, ease: 'power2.inOut' }, exitAt)
+        .to(progressTrackRef.current, { autoAlpha: 0, duration: 0.32, ease: 'power2.out' }, exitAt)
         .call(
           () => {
             setShowControls(false);
@@ -1372,86 +1342,88 @@ export default function Preloader({ onComplete }: PreloaderProps) {
           [],
           exitAt
         )
-        .to(camCtrl, { fov: 62, zScaleBlend: 1, breathWeight: 0, duration: 1.48, ease: 'power2.inOut' }, exitAt)
+        .to(camCtrl, { fov: 46, zScaleBlend: 1, breathWeight: 0, duration: 1.52, ease: 'power2.inOut' }, exitAt)
+        // Keep coreBloom off and taper halo/floor spill down so the camera never hits a flat blinding orange wall.
         .to(
           portalState,
           {
-            scale: 3.12,
-            haloIntensity: 1.32,
-            coreBloom: 1.0,
-            floorSpill: 1.28,
-            duration: 1.42,
-            ease: 'power3.in',
+            scale: 2.65,
+            haloIntensity: 0.32,
+            coreBloom: 0.0,
+            floorSpill: 0.38,
+            duration: 1.44,
+            ease: 'power2.inOut',
           },
-          exitAt + 0.04
+          exitAt + 0.02
         )
-        .to(fxState, { particleWarp: 1.0, duration: 1.36, ease: 'power2.in' }, exitAt + 0.04)
-        .to(emberLight, { intensity: 24, duration: 0.78, ease: 'sine.out' }, exitAt + 0.1)
+        .to(fxState, { particleWarp: 0.52, horizonGlow: 0.38, duration: 1.38, ease: 'power2.inOut' }, exitAt + 0.02)
+        .to(emberLight, { intensity: 7, duration: 1.05, ease: 'sine.inOut' }, exitAt + 0.05)
         .to(
           emberLight.position,
-          { x: 0, y: 0.78, z: WELCOME_Z + 0.65, duration: 0.88, ease: 'power2.inOut' },
-          exitAt + 0.08
+          { x: 0, y: 0.78, z: WELCOME_Z + 0.65, duration: 0.84, ease: 'power2.inOut' },
+          exitAt + 0.04
         );
 
+      // Clear all 7 WELCOME letters completely out of the central aperture BEFORE the cross-dissolve begins.
       welcome3D.rigs.forEach((rig) => {
         const side = rig.xPos < -0.05 ? -1 : rig.xPos > 0.05 ? 1 : 0;
         const posTargets = rig.refl ? [rig.main.position, rig.refl.position] : [rig.main.position];
-        tl.to(
-          posTargets,
-          {
-            x: rig.xPos + side * 1.24,
-            y: side === 0 ? 0.56 : 0.08,
-            duration: 1.06,
-            ease: 'power2.inOut',
-          },
-          exitAt + 0.12
-        );
+        const rotTargets = rig.refl ? [rig.main.rotation, rig.refl.rotation] : [rig.main.rotation];
+        if (side === 0) {
+          tl.to(
+            posTargets,
+            { y: 2.85, z: 1.45, duration: 0.78, ease: 'power3.inOut' },
+            exitAt
+          ).to(rotTargets, { x: -0.34, duration: 0.78, ease: 'power2.inOut' }, exitAt);
+        } else {
+          tl.to(
+            posTargets,
+            {
+              x: rig.xPos + side * 2.55,
+              y: 0.14,
+              z: 1.25,
+              duration: 0.82,
+              ease: 'power3.inOut',
+            },
+            exitAt + 0.02
+          ).to(rotTargets, { y: -side * 0.28, duration: 0.82, ease: 'power2.inOut' }, exitAt + 0.02);
+        }
       });
 
+      // Paired GPU optical aperture + full-canvas compositor dissolve (1.12s, single smooth ease, zero pinhole dot).
       tl.call(
         () => {
           irisMesh.visible = true;
         },
         [],
-        irisStartAt
+        dissolveStartAt
       )
         .to(
           irisState,
           {
             progress: 1,
-            duration: 0.56,
-            ease: 'sine.inOut',
+            duration: 1.12,
+            ease: 'power2.out',
           },
-          irisStartAt // 7.24s -> 7.80s: 33 frames of pure GPU premultiplied alpha optical iris expansion.
+          dissolveStartAt
+        )
+        .to(
+          canvasRef.current,
+          {
+            opacity: 0,
+            scale: 1.045,
+            duration: 1.1,
+            ease: 'sine.inOut',
+            force3D: true,
+          },
+          dissolveStartAt + 0.04
         )
         .call(
           () => {
             dispatchHandoff('portal');
           },
           [],
-          handoffAt // 7.36s
-        )
-        .to(
-          emberVeilRef.current,
-          {
-            opacity: 0.38,
-            scale: 1.12,
-            duration: 0.24,
-            ease: 'power2.out',
-            force3D: true,
-          },
-          irisStartAt
-        )
-        .to(
-          emberVeilRef.current,
-          {
-            opacity: 0,
-            scale: 1.72,
-            duration: 0.48,
-            ease: 'sine.inOut',
-            force3D: true,
-          },
-          handoffAt + 0.12
+          handoffAt
         )
         .call(
           () => {
@@ -1461,7 +1433,7 @@ export default function Preloader({ onComplete }: PreloaderProps) {
             }
           },
           [],
-          7.80 // Halts WebGL cleanly right as Hero TechText begins particle assembly.
+          6.72
         )
         .call(
           () => {
@@ -1492,11 +1464,6 @@ export default function Preloader({ onComplete }: PreloaderProps) {
         const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
         lastTime = now;
 
-        if (paused) {
-          rafId = window.requestAnimationFrame(syncAndRender);
-          return;
-        }
-
         elapsed += dt;
         const timelineTime = firstFrameRendered ? tl.time() : 0;
 
@@ -1505,12 +1472,13 @@ export default function Preloader({ onComplete }: PreloaderProps) {
           progressFillRef.current.style.transform = `scaleX(${p.toFixed(4)})`;
         }
 
-        // 1. Continuous coin kinematics: zero-slip floor rolling with upright finish -> C1 Cubic Bezier flight.
+        // 1. Gimbal-stabilized coin kinematics: outer anodized rim rolls cleanly while Octocat medallion stays upright.
         let coinWorldX = coinState.x;
         let coinWorldY = coinState.y;
         let coinWorldZ = coinState.z;
         let coinPitchX = 0;
         let coinRollZ = coinState.tiltZ + uprightRollPhase - (coinState.x - coinEntryX) / COIN_R;
+        let emblemCounterZ = -coinRollZ;
 
         if (coinState.mode > 0.5) {
           const clampedArc = THREE.MathUtils.clamp(coinState.arcT, 0, 1);
@@ -1518,9 +1486,9 @@ export default function Preloader({ onComplete }: PreloaderProps) {
           coinWorldX = arcPoint.x;
           coinWorldY = arcPoint.y;
           coinWorldZ = arcPoint.z;
-          // Smoothly bank pitch in mid-flight and return to 0 at both endpoints for coplanar Portal handoff.
           coinPitchX = Math.sin(clampedArc * Math.PI) * 0.24;
           coinRollZ = -clampedArc * Math.PI * 2;
+          emblemCounterZ = -coinRollZ;
         }
 
         const showCoin = coinState.visible > 0.5;
@@ -1531,6 +1499,7 @@ export default function Preloader({ onComplete }: PreloaderProps) {
           coinMain.bounce.scale.set(coinState.sx, coinState.sy, 1);
           coinMain.roll.rotation.set(coinPitchX, 0, coinRollZ);
           coinMain.flip.rotation.y = coinState.flipY;
+          coinMain.emblemGimbal.rotation.z = emblemCounterZ;
           coinMain.coreGroup.scale.setScalar(coinState.coreScale);
           coinMain.rimMesh.scale.setScalar(coinState.rimScale);
         }
@@ -1543,10 +1512,18 @@ export default function Preloader({ onComplete }: PreloaderProps) {
             coinRefl.bounce.scale.set(coinState.sx, coinState.sy, 1);
             coinRefl.roll.rotation.set(coinPitchX, 0, coinRollZ);
             coinRefl.flip.rotation.y = coinState.flipY;
+            coinRefl.emblemGimbal.rotation.z = emblemCounterZ;
             coinRefl.coreGroup.scale.setScalar(coinState.coreScale);
             coinRefl.rimMesh.scale.setScalar(coinState.rimScale);
           }
         }
+
+        // Studio horizon glow tracks coin x-coordinate and blossoms into the depth portal.
+        horizonMat.uniforms.uTime.value = elapsed;
+        horizonMat.uniforms.uGlow.value = fxState.horizonGlow;
+        horizonMat.uniforms.uAccentX.value = showCoin
+          ? THREE.MathUtils.clamp(coinWorldX / 5.0, -1, 1)
+          : 0;
 
         // 2. Real-time contact shadow and floor spill coupled to coin altitude.
         const altitude = Math.max(0, coinWorldY - COIN_R);
@@ -1679,7 +1656,7 @@ export default function Preloader({ onComplete }: PreloaderProps) {
           }
           window.dispatchEvent(new CustomEvent('preloader:ready'));
           window.requestAnimationFrame(() => {
-            if (!disposed && !skipped && !paused) {
+            if (!disposed && !skipped) {
               lastTime = performance.now();
               tl.play(0);
             }
@@ -1725,9 +1702,7 @@ export default function Preloader({ onComplete }: PreloaderProps) {
     return () => {
       disposed = true;
       stopRenderLoop = true;
-      clearPauseKeepAlive();
       skipActionRef.current = null;
-      togglePauseRef.current = null;
       window.cancelAnimationFrame(initRafId);
       if (bootTimerId !== undefined) window.clearTimeout(bootTimerId);
       window.removeEventListener('keydown', onKeyDown);
@@ -1789,11 +1764,11 @@ export default function Preloader({ onComplete }: PreloaderProps) {
         </div>
       </div>
 
-      {/* GPU-only 2px progress filament anchored to the viewport bottom edge */}
+      {/* GPU-only 1.5px progress filament anchored to the viewport bottom edge */}
       <div
         ref={progressTrackRef}
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 bottom-0 z-25 h-[2px] bg-white/[0.07]"
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-25 h-[1.5px] bg-white/[0.07]"
       >
         <div
           ref={progressFillRef}
@@ -1802,25 +1777,17 @@ export default function Preloader({ onComplete }: PreloaderProps) {
       </div>
 
       {showControls && (
-        <div className="pointer-events-auto absolute right-5 bottom-5 z-30 flex items-center gap-2.5 sm:right-8 sm:bottom-8">
-          <button
-            type="button"
-            onClick={handlePauseToggle}
-            aria-pressed={isPaused}
-            aria-label={isPaused ? 'Resume intro animation' : 'Pause intro animation'}
-            className="inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-white/25 bg-[#0a0a0c]/90 px-3.5 text-xs font-medium tracking-[0.03em] text-[#F4F4F5] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] backdrop-blur-md transition-[background-color,border-color,color,transform] duration-200 hover:border-[#F0640D] hover:bg-[#15151b] hover:text-white active:scale-[0.97] active:bg-[#1f1f26] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F0640D] focus-visible:ring-offset-2 focus-visible:ring-offset-[#050505]"
-          >
-            <span>{isPaused ? 'Resume' : 'Pause'}</span>
-          </button>
-
+        <div className="pointer-events-auto absolute right-5 bottom-5 z-30 sm:right-8 sm:bottom-8">
           <button
             ref={skipBtnRef}
             type="button"
             onClick={handleSkipClick}
-            className="inline-flex min-h-11 min-w-11 cursor-pointer items-center gap-2 rounded-xl border border-white/25 bg-[#0a0a0c]/90 px-4 text-xs font-medium tracking-[0.03em] text-[#F4F4F5] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] backdrop-blur-md transition-[background-color,border-color,color,transform] duration-200 hover:border-[#F0640D] hover:bg-[#15151b] hover:text-white active:scale-[0.97] active:bg-[#1f1f26] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F0640D] focus-visible:ring-offset-2 focus-visible:ring-offset-[#050505]"
+            aria-label="Skip intro"
+            className="inline-flex min-h-11 min-w-11 cursor-pointer items-center gap-2 rounded-lg border border-white/[0.14] bg-[#070707]/65 px-3.5 font-mono text-[11px] uppercase tracking-[0.12em] text-[#D4D4D8] backdrop-blur-md transition-[border-color,color,background-color,transform] duration-200 hover:border-[#F0640D] hover:bg-[#101014]/85 hover:text-white active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F0640D] focus-visible:ring-offset-2 focus-visible:ring-offset-[#050505]"
           >
-            <span>Skip intro</span>
-            <kbd className="hidden rounded border border-white/30 bg-white/[0.08] px-1.5 py-0.5 text-[11px] font-medium text-[#D4D4D8] sm:inline">
+            <span>Skip</span>
+            <span aria-hidden="true" className="hidden h-2.5 w-px bg-white/20 sm:inline-block" />
+            <kbd className="hidden text-[10px] tracking-[0.08em] text-[#A1A1AA] sm:inline">
               Esc
             </kbd>
           </button>

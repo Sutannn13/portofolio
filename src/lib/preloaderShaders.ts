@@ -2,14 +2,68 @@ import * as THREE from 'three';
 
 // Lean procedural GLSL shaders (zero texture fetches, zero multi-pass FBOs) for locked 60fps WebGL rendering.
 
+export function createStudioHorizonMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: false,
+    depthWrite: false,
+    depthTest: false,
+    uniforms: {
+      uGlow: { value: 0.48 },
+      uTime: { value: 0.0 },
+      uAccentX: { value: 0.0 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = vec4(position.xy, 0.9999, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uGlow;
+      uniform float uTime;
+      uniform float uAccentX;
+      varying vec2 vUv;
+
+      void main() {
+        // Subtle Horological Obsidian Studio atmosphere: replaces pure-black upper void with warm horizon depth.
+        float yFromHorizon = vUv.y - 0.36;
+        float horizonBand = exp(-pow(yFromHorizon / 0.24, 2.0));
+        float upperMist = exp(-pow((vUv.y - 0.54) / 0.34, 2.0)) * 0.36;
+        float radialX = exp(-pow((vUv.x - (0.5 + uAccentX * 0.18)) / 0.48, 2.0));
+        float breathe = 0.94 + 0.06 * sin(uTime * 0.85);
+
+        vec3 zenith = vec3(0.016, 0.016, 0.020);
+        vec3 slateMist = vec3(0.035, 0.038, 0.048);
+        vec3 deepCrimson = vec3(0.185, 0.032, 0.012);
+        vec3 warmEmber = vec3(0.460, 0.165, 0.026);
+
+        vec3 col = zenith
+          + slateMist * upperMist
+          + deepCrimson * horizonBand * (0.45 + 0.55 * radialX) * uGlow * breathe
+          + warmEmber * pow(horizonBand, 2.2) * radialX * uGlow * 0.36 * breathe;
+
+        // Subtle vignette framing around corners so central 3D sculpture holds optical command.
+        vec2 centered = vUv * 2.0 - 1.0;
+        float vignette = 1.0 - smoothstep(0.65, 1.48, length(centered * vec2(0.82, 1.0)));
+        col *= mix(0.68, 1.0, vignette);
+
+        // Screen-space micro-dither eliminates 8-bit gradient banding on dark displays.
+        float dither = (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * 0.0035;
+        gl_FragColor = vec4(max(vec3(0.0), col + dither), 1.0);
+      }
+    `,
+  });
+}
+
 export function createObsidianFloorMaterial(enableReflection: boolean): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    transparent: enableReflection,
-    depthWrite: !enableReflection,
+    transparent: true,
+    depthWrite: false,
     uniforms: {
       uEmberPos: { value: new THREE.Vector3(-3.5, 0.5, 0.2) },
       uEmberStrength: { value: 0.55 },
-      uBaseOpacity: { value: enableReflection ? 0.70 : 1.0 },
+      uBaseOpacity: { value: enableReflection ? 0.68 : 0.94 },
       uPortalGlow: { value: 0.0 },
     },
     vertexShader: /* glsl */ `
@@ -27,12 +81,23 @@ export function createObsidianFloorMaterial(enableReflection: boolean): THREE.Sh
       uniform float uPortalGlow;
       varying vec3 vWorldPos;
 
+      float hash12(vec2 p) {
+        vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+        p3 += dot(p3, p3.yzx + 33.33);
+        return fract((p3.x + p3.y) * p3.z);
+      }
+
       void main() {
         float distFromCenter = length(vWorldPos.xz * vec2(0.70, 0.58));
 
+        // Micro-brushed anisotropic obsidian grain (subtle horizontal CNC sheen, zero periodic banding).
+        float brushRow = floor(vWorldPos.z * 58.0);
+        float brushGrain = (hash12(vec2(brushRow, floor(vWorldPos.x * 3.5))) - 0.5) * 0.0065;
+        float brushMask = 1.0 - smoothstep(1.2, 8.5, distFromCenter);
+
         // Anisotropic studio key-light pool without periodic sine-wave banding.
-        float studioPool = exp(-distFromCenter * distFromCenter * 0.14) * 0.024;
-        float coolRim = exp(-pow(length(vWorldPos.xz - vec2(-2.8, 1.6)) * 0.42, 2.0)) * 0.012;
+        float studioPool = exp(-distFromCenter * distFromCenter * 0.14) * 0.028;
+        float coolRim = exp(-pow(length(vWorldPos.xz - vec2(-2.8, 1.6)) * 0.42, 2.0)) * 0.015;
 
         // Warm ember spill coupled to the live 3D coin coordinates.
         vec2 coinDelta = (vWorldPos.xz - uEmberPos.xz) * vec2(0.92, 0.68);
@@ -42,21 +107,25 @@ export function createObsidianFloorMaterial(enableReflection: boolean): THREE.Sh
         vec2 portalDelta = (vWorldPos.xz - vec2(0.0, -4.85)) * vec2(0.56, 0.24);
         float portalSpill = exp(-dot(portalDelta, portalDelta) * 0.52) * uPortalGlow;
 
-        vec3 baseCol = vec3(0.010, 0.010, 0.012) + vec3(studioPool) + vec3(0.76, 0.84, 0.96) * coolRim;
+        vec3 baseCol = vec3(0.011, 0.011, 0.014)
+          + vec3(studioPool + brushGrain * brushMask)
+          + vec3(0.76, 0.84, 0.96) * coolRim;
         vec3 emberCol = vec3(0.941, 0.392, 0.051);
         vec3 deepRedCol = vec3(0.690, 0.071, 0.020);
 
         vec3 color = baseCol
-          + emberCol * (coinGlow * 0.26 + portalSpill * 0.36)
-          + deepRedCol * (portalSpill * 0.22);
+          + emberCol * (coinGlow * 0.28 + portalSpill * 0.38)
+          + deepRedCol * (portalSpill * 0.24);
 
         // Screen-space micro-dither prevents 8-bit dark gradient banding on wide monitors.
         float dither = (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * 0.003;
         color = max(vec3(0.0), color + dither);
 
-        // Crisp mirror window near stage center, dissolving smoothly to solid obsidian before fog boundary.
-        float edgeFade = smoothstep(1.85, 9.6, distFromCenter);
-        float alpha = mix(uBaseOpacity, 0.995, edgeFade);
+        // Crisp mirror window near stage center, feathering gently into the studio cyclorama horizon at far distance.
+        float edgeFade = smoothstep(1.85, 9.2, distFromCenter);
+        float farCoveFade = 1.0 - smoothstep(10.5, 25.5, distFromCenter);
+        float alpha = mix(uBaseOpacity, 0.96, edgeFade) * farCoveFade;
+        if (alpha < 0.004) discard;
 
         gl_FragColor = vec4(color, alpha);
       }
@@ -282,19 +351,23 @@ export function createOpticalIrisMaterial(): THREE.ShaderMaterial {
         p.x *= uAspect;
         float dist = length(p);
 
-        float maxRadius = length(vec2(uAspect, 1.0)) * 1.24;
-        float radius = uProgress * maxRadius;
-        float feather = mix(0.065, 0.24, uProgress);
+        // Single linear-to-smooth mapping (avoid double-easing against GSAP timelines so aperture opens steadily).
+        float t = clamp(uProgress, 0.0, 1.0);
+        float maxRadius = length(vec2(uAspect, 1.0)) * 1.48;
+        float radius = t * maxRadius;
+        float feather = mix(0.32, 0.72, t);
 
-        // holeMask = 1 inside aperture (clears premultiplied RGB+A to 0, revealing DOM Hero beneath).
-        float holeMask = 1.0 - smoothstep(max(0.0, radius - feather), radius + feather * 0.35, dist);
+        // Soft wide optical aperture paired with a full-frame dissolve so corners and center melt evenly.
+        float radialHole = 1.0 - smoothstep(max(0.0, radius - feather), radius + feather * 0.55, dist);
+        float globalMelt = smoothstep(0.28, 0.94, t);
+        float holeMask = max(radialHole, globalMelt);
 
-        // Luminous ember refraction lip riding the expanding iris boundary.
-        float lipWidth = max(0.022, feather * 0.44);
+        // Subtle warm optical rim without washing out the underlying viewport.
+        float lipWidth = max(0.08, feather * 0.48);
         float lip = exp(-pow((dist - radius) / lipWidth, 2.0));
-        float envelope = sin(clamp(uProgress, 0.0, 1.0) * 3.14159265);
-        vec3 lipColor = mix(vec3(0.941, 0.392, 0.051), vec3(1.0, 0.85, 0.65), lip * 0.6);
-        vec3 rimLight = lipColor * lip * envelope * 0.62 * (1.0 - holeMask * 0.65);
+        float envelope = sin(t * 3.14159265) * (1.0 - smoothstep(0.55, 0.88, t));
+        vec3 lipColor = mix(vec3(0.941, 0.392, 0.051), vec3(1.0, 0.78, 0.54), lip * 0.45);
+        vec3 rimLight = lipColor * lip * envelope * 0.22 * (1.0 - holeMask * 0.8);
 
         gl_FragColor = vec4(rimLight, clamp(holeMask, 0.0, 1.0));
       }

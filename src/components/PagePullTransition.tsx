@@ -13,6 +13,10 @@ import { usePathname, useRouter } from 'next/navigation';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { useLenis } from 'lenis/react';
+import {
+  fetchGitHubDashboardData,
+  getLatest55ContributionTiers,
+} from '@/content/github-activity';
 import GitHubActivity3DTransition from './GitHubActivity3DTransition';
 
 if (typeof window !== 'undefined') {
@@ -39,7 +43,8 @@ export function usePagePullTransition() {
 type TransitionWindow = Window & { __pptInFlight?: boolean; __pptArrived?: boolean };
 
 const ROUTE_TIMEOUT_MS = 2200;
-const SAFETY_3D_MS = 8500;
+const SAFETY_3D_MS = 12000;
+const SAFETY_3D_POST_COVER_MS = 7800;
 const SAFETY_BACK_MS = 2800;
 
 export function PagePullTransitionProvider({ children }: { children: React.ReactNode }) {
@@ -54,7 +59,11 @@ export function PagePullTransitionProvider({ children }: { children: React.React
   }, [lenis]);
 
   const [isPulling, setIsPulling] = useState(false);
-  const [active3DRun, setActive3DRun] = useState<{ id: number; targetHref: string } | null>(null);
+  const [active3DRun, setActive3DRun] = useState<{
+    id: number;
+    targetHref: string;
+    tiers: number[];
+  } | null>(null);
 
   const backOverlayRef = useRef<HTMLDivElement | null>(null);
   const busyRef = useRef(false);
@@ -147,17 +156,27 @@ export function PagePullTransitionProvider({ children }: { children: React.React
     [router]
   );
 
-  // Handlers for the 4-second 3D GitHub Activity transition
-  const handle3DCovered = useCallback(() => {
-    if (!active3DRun) return;
-    void navigateSilently(active3DRun.targetHref);
-  }, [active3DRun, navigateSilently]);
+  // Handlers for the zero-jank 3D GitHub Activity transition.
+  // Returns the route commit promise so the 3D scene begins moving ONLY after /activity is mounted behind the veil.
+  const handle3DCovered = useCallback((): Promise<void> => {
+    if (!active3DRun) return Promise.resolve();
+    const coveredRunId = active3DRun.id;
+    return navigateSilently(active3DRun.targetHref).then(() => {
+      if (!busyRef.current || coveredRunId !== runIdRef.current) return;
+      if (watchdogRef.current) window.clearTimeout(watchdogRef.current);
+      watchdogRef.current = window.setTimeout(() => {
+        if (!busyRef.current || coveredRunId !== runIdRef.current) return;
+        setActive3DRun(null);
+        finishTransition();
+      }, SAFETY_3D_POST_COVER_MS);
+    });
+  }, [active3DRun, finishTransition, navigateSilently]);
 
   const handle3DHandoff = useCallback(() => {
     window.scrollTo(0, 0);
     lenisRef.current?.scrollTo(0, { immediate: true, force: true });
+    // Defer ScrollTrigger.refresh() to finishTransition() so it never triggers a layout reflow mid-dissolve.
     window.dispatchEvent(new Event('ppt:arrive'));
-    ScrollTrigger.refresh();
   }, []);
 
   const handle3DComplete = useCallback(() => {
@@ -193,9 +212,12 @@ export function PagePullTransitionProvider({ children }: { children: React.React
       w.__pptInFlight = true;
       w.__pptArrived = false;
 
-      // Forward transition into /activity -> Bespoke 4-second Three.js 3D Studio Motion ("MY GITHUB ACTIVITY")
+      // Forward transition into /activity -> Bespoke 2.8-second Three.js Studio Motion ("MY GITHUB ACTIVITY")
       if (direction === 'forward' && targetHref.startsWith('/activity')) {
-        setActive3DRun({ id: runId, targetHref });
+        // Warm live telemetry in parallel with the 3D transition so /activity mounts hydrated without a double fetch
+        void fetchGitHubDashboardData(false).catch(() => {});
+        const tiers = getLatest55ContributionTiers();
+        setActive3DRun({ id: runId, targetHref, tiers });
         watchdogRef.current = window.setTimeout(() => {
           if (!busyRef.current || runId !== runIdRef.current) return;
           setActive3DRun(null);
@@ -261,10 +283,11 @@ export function PagePullTransitionProvider({ children }: { children: React.React
     <PagePullTransitionContext.Provider value={contextValue}>
       <div className="relative min-h-screen w-full bg-[#070707]">{children}</div>
 
-      {/* 4-Second Three.js 3D Studio Transition when entering /activity */}
+      {/* 2.8-Second Three.js 3D Studio Transition when entering /activity */}
       {active3DRun && (
         <GitHubActivity3DTransition
           key={active3DRun.id}
+          contributionTiers={active3DRun.tiers}
           onCovered={handle3DCovered}
           onHandoff={handle3DHandoff}
           onComplete={handle3DComplete}
