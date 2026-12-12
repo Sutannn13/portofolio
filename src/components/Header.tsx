@@ -182,7 +182,7 @@ export default function Header() {
     <header
       ref={headerRef}
       id="header"
-      className={`w-full h-fit py-[1.5vw] flex items-center justify-between pl-[max(4vw,env(safe-area-inset-left))] pr-[max(4vw,env(safe-area-inset-right))] fixed inset-x-0 top-0 z-99 opacity-0 transition-[backdrop-filter] duration-500 ease-out max-[1025px]:py-[2.5vw] max-[1025px]:pl-[max(5vw,env(safe-area-inset-left))] max-[1025px]:pr-[max(5vw,env(safe-area-inset-right))] max-md:py-3 ${
+      className={`w-full h-fit py-[clamp(10px,1.4vw,22px)] [@media(max-height:500px)]:py-2 flex items-center justify-between pl-[max(4vw,env(safe-area-inset-left))] pr-[max(4vw,env(safe-area-inset-right))] fixed inset-x-0 top-0 z-99 opacity-0 transition-[backdrop-filter] duration-500 ease-out max-[1025px]:pl-[max(5vw,env(safe-area-inset-left))] max-[1025px]:pr-[max(5vw,env(safe-area-inset-right))] ${
         isScrolled ? 'backdrop-blur-lg' : 'backdrop-blur-none'
       }`}
     >
@@ -198,7 +198,7 @@ export default function Header() {
           height={172}
           alt="Johann Logo"
           priority
-          className="w-[12vw] max-[1025px]:w-[25vw] max-md:w-[32vw] max-md:min-w-[96px]"
+          className="h-auto w-[clamp(96px,26vw,148px)] lg:w-[clamp(132px,11.5vw,172px)] [@media(max-height:500px)]:w-[100px]"
         />
       </Link>
       <div
@@ -214,7 +214,7 @@ export default function Header() {
             openModal();
           }}
           variant="charge"
-          textClassName="font-medium text-[1.15vw] max-[1025px]:text-[3vw] max-md:text-[4.2vw]"
+          textClassName="font-medium text-[clamp(13px,1.15vw,16px)]"
         />
       </div>
     </header>

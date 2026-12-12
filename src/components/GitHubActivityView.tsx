@@ -209,6 +209,45 @@ function ForkIcon({ className = 'h-3.5 w-3.5' }: { className?: string }) {
   );
 }
 
+function RepoIcon({ className = 'h-3.5 w-3.5' }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={className}
+    >
+      <path d="M3 2.75A1.5 1.5 0 0 1 4.5 1.25h8a.5.5 0 0 1 .5.5v11.75a.5.5 0 0 1-.5.5h-8A1.5 1.5 0 0 1 3 12.5V2.75Z" />
+      <path d="M3 12.25A1.5 1.5 0 0 1 4.5 10.75H13" />
+      <path d="M6.5 1.5v3.75l1.25-.9 1.25.9V1.5" />
+    </svg>
+  );
+}
+
+function PeopleIcon({ className = 'h-3.5 w-3.5' }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={className}
+    >
+      <circle cx="6" cy="5.25" r="2.25" />
+      <path d="M1.75 13.5c.35-2.25 2.05-3.5 4.25-3.5s3.9 1.25 4.25 3.5" />
+      <circle cx="11.25" cy="6" r="1.75" />
+      <path d="M11.25 10.25c1.55 0 2.75.95 3 2.75" />
+    </svg>
+  );
+}
+
 function StarIcon({ className = 'h-3.5 w-3.5' }: { className?: string }) {
   return (
     <svg
@@ -257,6 +296,273 @@ function SearchIcon({ className = 'h-3.5 w-3.5' }: { className?: string }) {
     </svg>
   );
 }
+
+const DIGIT_REEL = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
+const LIVE_WAVE_PHASES: readonly (readonly [number, number, number])[] = [
+  [0.42, 0.96, 0.58],
+  [0.86, 0.44, 0.92],
+  [0.52, 0.88, 0.42],
+  [0.94, 0.62, 0.78],
+];
+
+interface LiveClockParts {
+  hours: string;
+  minutes: string;
+  seconds: string;
+  secondNum: number;
+  nowMs: number;
+  tz: string;
+}
+
+function readLocalClockParts(now: Date): LiveClockParts {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  let tz = '';
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', { timeZoneName: 'short' }).formatToParts(now);
+    const rawTz = parts.find((p) => p.type === 'timeZoneName')?.value ?? '';
+    tz = rawTz.replace(/^GMT([+-]\d+)$/, 'UTC$1');
+  } catch {
+    tz = '';
+  }
+  const sec = now.getSeconds();
+  return {
+    hours: pad(now.getHours()),
+    minutes: pad(now.getMinutes()),
+    seconds: pad(sec),
+    secondNum: sec,
+    nowMs: now.getTime(),
+    tz,
+  };
+}
+
+function formatSyncAge(syncedAtIso: string, nowMs: number): string {
+  const diffSec = Math.max(0, Math.floor((nowMs - Date.parse(syncedAtIso)) / 1000));
+  if (Number.isNaN(diffSec) || diffSec < 5) return 'Just now';
+  if (diffSec < 60) return `${diffSec}s ago`;
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  return `${diffHr}h ago`;
+}
+
+// Mechanical 0-9 vertical drum digit (GPU transform only, zero layout shift, HMR-proof)
+const ChronoDigit = memo(function ChronoDigit({
+  value,
+  accent = false,
+}: {
+  value: number;
+  accent?: boolean;
+}) {
+  const safeDigit = Math.min(9, Math.max(0, value));
+  return (
+    <span
+      aria-hidden="true"
+      className="relative inline-block h-[1.25em] w-[1ch] overflow-hidden align-top"
+    >
+      <span
+        className={`flex flex-col items-center leading-[1.25em] will-change-transform motion-reduce:transition-none ${
+          accent ? 'text-[#FF9B54]' : 'text-[#F4F4F5]'
+        }`}
+        style={{
+          transform: `translate3d(0, -${safeDigit * 10}%, 0)`,
+          transition: 'transform 340ms cubic-bezier(0.22, 1, 0.36, 1)',
+        }}
+      >
+        {DIGIT_REEL.map((n) => (
+          <span key={n} className="block h-[1.25em]">
+            {n}
+          </span>
+        ))}
+      </span>
+    </span>
+  );
+});
+
+// Frameless editorial Swiss horology bar: 1-second wall-clock ticks stay isolated from parent dashboard
+const LiveTelemetryConsole = memo(function LiveTelemetryConsole({
+  isLive,
+  isSyncing,
+  includesPrivate,
+  syncedAt,
+}: {
+  isLive: boolean;
+  isSyncing: boolean;
+  includesPrivate: boolean;
+  syncedAt: string;
+}) {
+  const [clock, setClock] = useState<LiveClockParts | null>(null);
+  const [hovered, setHovered] = useState(false);
+
+  useEffect(() => {
+    let timerId: number | null = null;
+    let cancelled = false;
+
+    const tick = () => {
+      if (cancelled) return;
+      if (document.visibilityState === 'visible') {
+        setClock(readLocalClockParts(new Date()));
+      }
+      const delay = 1000 - (Date.now() % 1000) + 12;
+      timerId = window.setTimeout(tick, delay);
+    };
+
+    tick();
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        setClock(readLocalClockParts(new Date()));
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      cancelled = true;
+      if (timerId !== null) window.clearTimeout(timerId);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, []);
+
+  const statusLabel = isSyncing ? 'Syncing' : isLive ? 'Live' : 'Snapshot';
+  const scopeLabel = isSyncing
+    ? 'GitHub API'
+    : includesPrivate
+    ? 'Public & private'
+    : isLive
+    ? 'Auto-sync'
+    : 'Cached';
+
+  const waveBars =
+    !isLive && !isSyncing
+      ? ([0.38, 0.56, 0.38] as const)
+      : LIVE_WAVE_PHASES[(clock?.secondNum ?? 0) % LIVE_WAVE_PHASES.length];
+
+  const syncAgeText = clock ? formatSyncAge(syncedAt, clock.nowMs) : scopeLabel;
+  const colonBeat = clock ? clock.secondNum % 2 === 0 : true;
+
+  const h0 = clock ? Number(clock.hours[0]) : 0;
+  const h1 = clock ? Number(clock.hours[1]) : 0;
+  const m0 = clock ? Number(clock.minutes[0]) : 0;
+  const m1 = clock ? Number(clock.minutes[1]) : 0;
+  const s0 = clock ? Number(clock.seconds[0]) : 0;
+  const s1 = clock ? Number(clock.seconds[1]) : 0;
+
+  return (
+    <div
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      className="hidden shrink-0 items-center gap-5 select-none md:inline-flex"
+    >
+      {/* Editorial live signal register (single brand accent #F16B0D, zero boxy wrapper or green dot) */}
+      <div className="inline-flex items-center gap-2.5">
+        <span
+          aria-hidden="true"
+          className="inline-flex h-[11px] -translate-y-[0.5px] items-end gap-[2px]"
+        >
+          {waveBars.map((ratio, barIdx) => (
+            <span
+              key={barIdx}
+              className="block h-full w-[1.75px] rounded-full motion-reduce:transition-none"
+              style={{
+                backgroundColor: hovered || isSyncing ? '#FF9B54' : '#F16B0D',
+                opacity: !isLive && !isSyncing ? 0.45 : hovered ? 1 : 0.9,
+                transformOrigin: 'bottom center',
+                transform: `scaleY(${ratio})`,
+                transition: `transform ${isSyncing ? 260 : 540}ms cubic-bezier(0.22, 1, 0.36, 1) ${barIdx * 45}ms, background-color 220ms ease, opacity 220ms ease`,
+              }}
+            />
+          ))}
+        </span>
+
+        <span
+          role="status"
+          aria-live="polite"
+          className="text-[13px] font-medium tracking-[-0.015em] transition-colors duration-200"
+          style={{ color: isSyncing ? '#FF9B54' : '#FFFFFF' }}
+        >
+          {statusLabel}
+        </span>
+
+        <span aria-hidden="true" className="h-[3px] w-[3px] rounded-full bg-white/25" />
+
+        {/* Hover kinetic swap: reveals exact last-synced age cleanly with zero layout jump */}
+        <span className="grid overflow-hidden text-[13px] leading-[1.35] tracking-[-0.01em]">
+          <span
+            className="[grid-area:1/1] inline-flex items-center gap-1.5 text-[#A1A1AA] motion-reduce:transition-none"
+            style={{
+              transform: hovered ? 'translate3d(0, -100%, 0)' : 'translate3d(0, 0, 0)',
+              opacity: hovered ? 0 : 1,
+              transition: 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease',
+            }}
+          >
+            {includesPrivate && <LockIcon className="h-3 w-3 shrink-0 text-[#FF9B54]" />}
+            <span>{scopeLabel}</span>
+          </span>
+          <span
+            aria-hidden={!hovered}
+            className="[grid-area:1/1] inline-flex items-center whitespace-nowrap text-[#D4D4D8] motion-reduce:transition-none"
+            style={{
+              transform: hovered ? 'translate3d(0, 0, 0)' : 'translate3d(0, 100%, 0)',
+              opacity: hovered ? 1 : 0,
+              transition: 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease',
+            }}
+          >
+            {syncAgeText}
+          </span>
+        </span>
+      </div>
+
+      {/* Hairline studio rule */}
+      <span aria-hidden="true" className="h-3.5 w-px bg-white/[0.12]" />
+
+      {/* Mechanical rolling-drum live chronometer */}
+      <time
+        aria-label="Current local live time"
+        className="inline-flex items-baseline font-mono text-[13px] font-medium tabular-nums"
+      >
+        {clock ? (
+          <>
+            <span className="sr-only">
+              {clock.hours}:{clock.minutes}:{clock.seconds}
+              {clock.tz ? ` ${clock.tz}` : ''}
+            </span>
+            <span className="inline-flex items-center tracking-[0.02em]">
+              <ChronoDigit value={h0} />
+              <ChronoDigit value={h1} />
+              <span
+                aria-hidden="true"
+                className="mx-[1.5px] leading-[1.25em] text-white transition-opacity duration-300 motion-reduce:transition-none"
+                style={{ opacity: colonBeat ? 0.52 : 0.2 }}
+              >
+                :
+              </span>
+              <ChronoDigit value={m0} />
+              <ChronoDigit value={m1} />
+              <span
+                aria-hidden="true"
+                className="mx-[1.5px] leading-[1.25em] text-white transition-opacity duration-300 motion-reduce:transition-none"
+                style={{ opacity: colonBeat ? 0.52 : 0.2 }}
+              >
+                :
+              </span>
+              <ChronoDigit value={s0} accent />
+              <ChronoDigit value={s1} accent />
+            </span>
+            {clock.tz && (
+              <span
+                aria-hidden="true"
+                className="ml-2 hidden text-[11px] font-normal tracking-[0.06em] text-[#A1A1AA] xl:inline"
+              >
+                {clock.tz}
+              </span>
+            )}
+          </>
+        ) : (
+          <span className="tracking-[0.04em] text-[#A1A1AA]">--:--:--</span>
+        )}
+      </time>
+    </div>
+  );
+});
 
 export default function GitHubActivityView() {
   const { triggerPagePull, isPulling } = usePagePullTransition();
@@ -386,46 +692,88 @@ export default function GitHubActivityView() {
       ratio: total === 0 ? 0.16 : Math.max(0.24, total / maxWeek),
     }));
 
-    return { activeDays, peakCount, weeklyBars };
-  }, [data.contributions]);
+    // Real top programming language brand icons across owned repositories
+    const topRepoLanguages = data.languages
+      .map((item) => item.language)
+      .filter((lang) => hasLanguageIcon(lang))
+      .slice(0, 3);
+
+    // Real star intensity across the top 5 starred repositories
+    const topStarCounts = [...data.repositories]
+      .map((repo) => repo.stars)
+      .filter((count) => count > 0)
+      .sort((a, b) => b - a)
+      .slice(0, 5);
+    const maxStars = Math.max(1, ...topStarCounts);
+    const starSlots = Array.from({ length: 5 }, (_, slotIdx) => {
+      const count = topStarCounts[slotIdx] ?? 0;
+      return {
+        count,
+        ratio: count > 0 ? Math.max(0.45, count / maxStars) : 0,
+      };
+    });
+
+    // Real follower-to-network balance across 6 precision nodes
+    const networkTotal = Math.max(1, data.profile.followers + data.profile.following);
+    const activeNetworkNodes = Math.max(
+      1,
+      Math.min(6, Math.round((data.profile.followers / networkTotal) * 6))
+    );
+
+    return {
+      activeDays,
+      peakCount,
+      weeklyBars,
+      topRepoLanguages,
+      starSlots,
+      activeNetworkNodes,
+    };
+  }, [
+    data.contributions,
+    data.languages,
+    data.repositories,
+    data.profile.followers,
+    data.profile.following,
+  ]);
 
   const statTiles = useMemo(
-    () => [
-      {
-        index: '01',
-        label: 'Contributions',
-        tag: '12W CADENCE',
-        value: data.totalContributionsLastYear,
-        note: 'Past 12 months',
-        accent: true,
-      },
-      {
-        index: '02',
-        label: 'Repositories',
-        tag: 'OWNED',
-        value: data.includesPrivate
-          ? Math.max(data.profile.publicRepos, data.repositories.length)
-          : data.profile.publicRepos,
-        note: data.includesPrivate ? 'Public & private' : 'Public repositories',
-        accent: false,
-      },
-      {
-        index: '03',
-        label: 'Total stars',
-        tag: 'COMMUNITY',
-        value: data.totalStars,
-        note: 'Stars across repos',
-        accent: false,
-      },
-      {
-        index: '04',
-        label: 'Followers',
-        tag: 'NETWORK',
-        value: data.profile.followers,
-        note: `${data.totalForks} ${data.totalForks === 1 ? 'fork' : 'forks'} across repos`,
-        accent: false,
-      },
-    ],
+    () =>
+      [
+        {
+          index: '01',
+          kind: 'contributions' as const,
+          label: 'Contributions',
+          value: data.totalContributionsLastYear,
+          note: 'Past 12 months',
+          accent: true,
+        },
+        {
+          index: '02',
+          kind: 'repositories' as const,
+          label: 'Repositories',
+          value: data.includesPrivate
+            ? Math.max(data.profile.publicRepos, data.repositories.length)
+            : data.profile.publicRepos,
+          note: data.includesPrivate ? 'Public & private' : 'Public repositories',
+          accent: false,
+        },
+        {
+          index: '03',
+          kind: 'stars' as const,
+          label: 'Total stars',
+          value: data.totalStars,
+          note: 'Stars across repos',
+          accent: false,
+        },
+        {
+          index: '04',
+          kind: 'followers' as const,
+          label: 'Followers',
+          value: data.profile.followers,
+          note: `${data.totalForks} ${data.totalForks === 1 ? 'fork' : 'forks'} across repos`,
+          accent: false,
+        },
+      ] as const,
     [
       data.totalContributionsLastYear,
       data.includesPrivate,
@@ -567,6 +915,19 @@ export default function GitHubActivityView() {
           clearProps: 'transform,opacity',
         },
         0.52
+      );
+
+      tl.fromTo(
+        '.gh-kpi-glyph',
+        { scale: 0.88, opacity: 0 },
+        {
+          scale: 1,
+          opacity: 1,
+          duration: 0.44,
+          stagger: 0.06,
+          clearProps: 'transform,opacity',
+        },
+        0.54
       );
 
       // 60fps direct-DOM tabular counter roll-up (zero React re-renders per frame)
@@ -751,28 +1112,12 @@ export default function GitHubActivityView() {
           />
         </Link>
 
-        <div className="hidden shrink-0 items-center gap-2.5 rounded-full border border-white/[0.08] bg-white/[0.025] px-4 py-2 text-xs md:flex">
-          <span
-            aria-hidden="true"
-            className="h-2 w-2 rounded-full"
-            style={{
-              backgroundColor: isSyncing
-                ? '#F16B0D'
-                : data.isLive
-                ? '#34D399'
-                : '#F16B0D',
-            }}
-          />
-          <span className="text-[#D4D4D8]">
-            {isSyncing
-              ? 'Syncing live'
-              : data.includesPrivate
-              ? 'Live · Public & Private'
-              : data.isLive
-              ? 'Live · Auto-sync'
-              : 'Verified snapshot'}
-          </span>
-        </div>
+        <LiveTelemetryConsole
+          isLive={data.isLive}
+          isSyncing={isSyncing}
+          includesPrivate={Boolean(data.includesPrivate)}
+          syncedAt={data.syncedAt}
+        />
 
         <div className="flex shrink-0 items-center">
           <HoldChargeButton
@@ -1082,7 +1427,6 @@ export default function GitHubActivityView() {
               {statTiles.map((tile, idx) => {
                 const isHovered = hoveredStatIndex === idx;
                 const isDimmed = hoveredStatIndex !== null && hoveredStatIndex !== idx;
-                const showSparkline = tile.accent && heroTelemetry.weeklyBars.length > 0;
 
                 return (
                   <div
@@ -1158,7 +1502,7 @@ export default function GitHubActivityView() {
                           </span>
                         </div>
 
-                        {showSparkline ? (
+                        {tile.kind === 'contributions' && heroTelemetry.weeklyBars.length > 0 && (
                           <div
                             aria-hidden="true"
                             className="hidden h-5 items-end gap-[2.5px] sm:flex"
@@ -1181,16 +1525,110 @@ export default function GitHubActivityView() {
                               />
                             ))}
                           </div>
-                        ) : (
-                          <span
-                            className="hidden font-mono text-[10px] uppercase tracking-[0.14em] sm:inline"
-                            style={{
-                              color: isHovered ? '#FF9B54' : '#A1A1AA',
-                              transition: 'color 240ms ease',
-                            }}
+                        )}
+
+                        {tile.kind === 'repositories' && (
+                          <div
+                            aria-hidden="true"
+                            className="gh-kpi-glyph hidden h-5 items-center gap-2 sm:flex"
                           >
-                            {tile.tag}
-                          </span>
+                            <span
+                              className="inline-flex items-center"
+                              style={{
+                                color: isHovered ? '#FF9B54' : '#A1A1AA',
+                                transition: 'color 240ms ease',
+                              }}
+                            >
+                              <RepoIcon className="h-[15px] w-[15px]" />
+                            </span>
+                            {heroTelemetry.topRepoLanguages.length > 0 && (
+                              <>
+                                <span className="h-3 w-px bg-white/[0.12]" />
+                                <span className="inline-flex items-center gap-1.5">
+                                  {heroTelemetry.topRepoLanguages.map((lang, langIdx) => (
+                                    <span
+                                      key={lang}
+                                      className="inline-flex items-center"
+                                      style={{
+                                        opacity: isHovered ? 1 : 0.84,
+                                        transform: isHovered ? 'translateY(-1.5px)' : 'translateY(0px)',
+                                        transition: `transform 260ms cubic-bezier(0.22, 1, 0.36, 1) ${langIdx * 28}ms, opacity 220ms ease ${langIdx * 28}ms`,
+                                      }}
+                                    >
+                                      <LanguageIcon language={lang} className="h-3.5 w-3.5" />
+                                    </span>
+                                  ))}
+                                </span>
+                              </>
+                            )}
+                          </div>
+                        )}
+
+                        {tile.kind === 'stars' && (
+                          <div
+                            aria-hidden="true"
+                            className="gh-kpi-glyph hidden h-5 items-center gap-1 sm:flex"
+                          >
+                            {heroTelemetry.starSlots.map((slot, slotIdx) => {
+                              const isLit = slot.count > 0;
+                              return (
+                                <span
+                                  key={slotIdx}
+                                  className="inline-flex items-center"
+                                  style={{
+                                    color: !isLit
+                                      ? 'rgba(255,255,255,0.16)'
+                                      : isHovered
+                                      ? '#FF9B54'
+                                      : '#F16B0D',
+                                    opacity: !isLit ? 0.6 : isHovered ? 1 : slot.ratio,
+                                    transform: isHovered && isLit ? 'scale(1.12)' : 'scale(1)',
+                                    transition: `color 240ms ease ${slotIdx * 24}ms, opacity 240ms ease ${slotIdx * 24}ms, transform 260ms cubic-bezier(0.22, 1, 0.36, 1) ${slotIdx * 24}ms`,
+                                  }}
+                                >
+                                  <StarIcon className="h-3 w-3" />
+                                </span>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        {tile.kind === 'followers' && (
+                          <div
+                            aria-hidden="true"
+                            className="gh-kpi-glyph hidden h-5 items-center gap-2 sm:flex"
+                          >
+                            <span
+                              className="inline-flex items-center"
+                              style={{
+                                color: isHovered ? '#FF9B54' : '#A1A1AA',
+                                transition: 'color 240ms ease',
+                              }}
+                            >
+                              <PeopleIcon className="h-[15px] w-[15px]" />
+                            </span>
+                            <span className="inline-flex items-center gap-1">
+                              {Array.from({ length: 6 }, (_, nodeIdx) => {
+                                const isActive = nodeIdx < heroTelemetry.activeNetworkNodes;
+                                return (
+                                  <span
+                                    key={nodeIdx}
+                                    className="block h-[5px] w-[5px] rounded-full"
+                                    style={{
+                                      backgroundColor: !isActive
+                                        ? 'rgba(255,255,255,0.16)'
+                                        : isHovered
+                                        ? '#FF9B54'
+                                        : '#F16B0D',
+                                      opacity: !isActive ? 0.55 : isHovered ? 1 : 0.82,
+                                      transform: isHovered && isActive ? 'scale(1.2)' : 'scale(1)',
+                                      transition: `background-color 240ms ease ${nodeIdx * 20}ms, opacity 240ms ease ${nodeIdx * 20}ms, transform 240ms cubic-bezier(0.22, 1, 0.36, 1) ${nodeIdx * 20}ms`,
+                                    }}
+                                  />
+                                );
+                              })}
+                            </span>
+                          </div>
                         )}
                       </div>
 
@@ -1751,7 +2189,7 @@ export default function GitHubActivityView() {
                     onChange={(e) => setRepoQuery(e.target.value)}
                     placeholder="Filter repositories..."
                     aria-label="Filter repositories by name or description"
-                    className="h-11 w-full rounded-xl border border-white/[0.11] bg-[#0B0B0E] pl-9 pr-10 text-base text-white placeholder-[#A1A1AA] transition-colors focus:border-[#F16B0D] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D] focus-visible:ring-offset-1 focus-visible:ring-offset-[#070707] lg:h-10 lg:text-[13px]"
+                    className="h-11 w-full rounded-xl border border-white/[0.11] bg-[#0B0B0E] pl-9 pr-10 text-base text-white placeholder-[#A1A1AA] transition-colors focus:border-[#F16B0D] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D] focus-visible:ring-offset-1 focus-visible:ring-offset-[#070707] xl:h-10 xl:text-[13px]"
                   />
                   {repoQuery && (
                     <button
@@ -1785,7 +2223,7 @@ export default function GitHubActivityView() {
                         aria-label={`Filter repositories by ${lang}`}
                         aria-pressed={isSelected}
                         title={lang}
-                        className="group/lang relative inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-lg border transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D] focus-visible:ring-offset-2 focus-visible:ring-offset-[#070707] sm:h-10 sm:w-10"
+                        className="group/lang relative inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-lg border transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D] focus-visible:ring-offset-2 focus-visible:ring-offset-[#070707] xl:h-10 xl:w-10"
                         style={{
                           borderColor: isSelected
                             ? 'rgba(241, 107, 13, 0.55)'
@@ -1827,7 +2265,7 @@ export default function GitHubActivityView() {
                       type="button"
                       onClick={() => setLangFilter(lang)}
                       aria-pressed={isSelected}
-                      className="relative inline-flex h-11 min-w-11 cursor-pointer items-center justify-center rounded-lg border px-3.5 font-mono text-xs transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D] focus-visible:ring-offset-2 focus-visible:ring-offset-[#070707] sm:h-10 sm:min-w-10"
+                      className="relative inline-flex h-11 min-w-11 cursor-pointer items-center justify-center rounded-lg border px-3.5 font-mono text-xs transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D] focus-visible:ring-offset-2 focus-visible:ring-offset-[#070707] xl:h-10 xl:min-w-10"
                       style={{
                         borderColor: isSelected
                           ? 'rgba(241, 107, 13, 0.55)'

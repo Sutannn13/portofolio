@@ -615,7 +615,7 @@ export default function Hero() {
             ref={textParallaxRef}
             className="w-full h-fit flex justify-between relative z-10 pointer-events-none max-[1025px]:flex-col max-[1025px]:gap-8 [@media(max-height:500px)]:flex-row [@media(max-height:500px)]:items-center [@media(max-height:500px)]:gap-4"
           >
-            <div className="w-[42vw] max-w-[520px] max-[1025px]:w-[65%] max-md:w-full [@media(max-height:500px)]:w-[48%] flex flex-col gap-1 pointer-events-auto select-none">
+            <div className="w-[42vw] max-w-[520px] max-[1025px]:w-[56%] max-md:w-full [@media(max-height:500px)]:w-[44%] flex flex-col gap-1 pointer-events-auto select-none">
               <div
                 ref={line1Ref}
                 className="w-full h-[110px] sm:h-[130px] md:h-[150px] lg:h-[170px] [@media(max-height:500px)]:h-[76px] opacity-0 will-change-[transform,opacity]"
@@ -687,7 +687,7 @@ export default function Hero() {
 
           <div
             ref={revealImgRef}
-            className="absolute bottom-[-64%] left-1/2 translate-x-[-49.5%] size-[180%] z-0 max-[1025px]:w-full max-[1025px]:translate-x-[-40%] max-md:w-[160%] max-md:top-auto max-md:bottom-[-30%] max-md:h-auto max-md:translate-x-[-40%] hero-av-img opacity-0"
+            className="absolute bottom-[-64%] left-1/2 translate-x-[-49.5%] size-[180%] z-0 max-[1025px]:w-full max-[1025px]:translate-x-[-30%] max-md:w-[160%] max-md:top-auto max-md:bottom-[-30%] max-md:h-auto max-md:translate-x-[-40%] [@media(max-height:500px)]:w-[44vw] [@media(max-height:500px)]:max-w-[270px] [@media(max-height:500px)]:h-auto [@media(max-height:500px)]:bottom-[-16%] [@media(max-height:500px)]:left-[54%] [@media(max-height:500px)]:-translate-x-1/2 hero-av-img opacity-0"
           >
             <div ref={imgParallaxRef} className="w-full h-full">
               <Image

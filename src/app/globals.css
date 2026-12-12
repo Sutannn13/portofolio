@@ -437,7 +437,6 @@ html.lenis.lenis-stopped {
     transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.charge-btn:hover,
 .charge-btn:focus-visible {
   background-color: rgba(255, 255, 255, 0.98);
   border-color: #ffffff;
@@ -466,7 +465,6 @@ html.lenis.lenis-stopped {
   pointer-events: none;
 }
 
-.charge-btn:hover .charge-btn__fill,
 .charge-btn:focus-visible .charge-btn__fill {
   transform: scaleX(1);
 }
@@ -489,7 +487,6 @@ html.lenis.lenis-stopped {
   pointer-events: none;
 }
 
-.charge-btn:hover .charge-btn__crest,
 .charge-btn:focus-visible .charge-btn__crest {
   opacity: 1;
 }
@@ -510,7 +507,6 @@ html.lenis.lenis-stopped {
   pointer-events: none;
 }
 
-.charge-btn:hover .charge-btn__glint,
 .charge-btn:focus-visible .charge-btn__glint {
   transform: translateX(280%) skewX(-22deg);
 }
@@ -524,7 +520,6 @@ html.lenis.lenis-stopped {
   transition: background-color 0.28s ease;
 }
 
-.charge-btn:hover .charge-btn__dot-halo,
 .charge-btn:focus-visible .charge-btn__dot-halo {
   background: rgba(10, 10, 10, 0.22);
 }
@@ -543,7 +538,6 @@ html.lenis.lenis-stopped {
     transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.charge-btn:hover .charge-btn__dot,
 .charge-btn:focus-visible .charge-btn__dot {
   background-color: #0a0a0a;
   box-shadow: 0 0 0 rgba(0, 0, 0, 0);
@@ -564,7 +558,6 @@ html.lenis.lenis-stopped {
   transition-delay: calc(0.05s + var(--char-rev, 0) * 0.036s);
 }
 
-.charge-btn:hover .charge-btn__char,
 .charge-btn:focus-visible .charge-btn__char {
   color: #0a0a0a;
   transform: translateY(-0.5px);
@@ -572,6 +565,59 @@ html.lenis.lenis-stopped {
     color 0.22s ease,
     transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
   transition-delay: calc(0.13s + var(--char-idx, 0) * 0.042s);
+}
+
+/* Scope liquid hover fill to hover-capable pointers so touch taps never stick solid white */
+@media (hover: hover) and (pointer: fine) {
+  .charge-btn:hover {
+    background-color: rgba(255, 255, 255, 0.98);
+    border-color: #ffffff;
+    box-shadow:
+      0 0 15px rgba(255, 255, 255, 0.26),
+      0 8px 24px rgba(0, 0, 0, 0.16),
+      inset 0 1px 0 rgba(255, 255, 255, 0.7);
+    transform: translateY(-1px) scale(1.015);
+    transition:
+      background-color 0.35s ease 0.65s,
+      border-color 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 0.55s cubic-bezier(0.22, 1, 0.36, 1),
+      transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .charge-btn:hover .charge-btn__fill {
+    transform: scaleX(1);
+  }
+
+  .charge-btn:hover .charge-btn__crest {
+    opacity: 1;
+  }
+
+  .charge-btn:hover .charge-btn__glint {
+    transform: translateX(280%) skewX(-22deg);
+  }
+
+  .charge-btn:hover .charge-btn__dot-halo {
+    background: rgba(10, 10, 10, 0.22);
+  }
+
+  .charge-btn:hover .charge-btn__dot {
+    background-color: #0a0a0a;
+    box-shadow: 0 0 0 rgba(0, 0, 0, 0);
+    transform: scale(1.18);
+    transition:
+      background-color 0.24s ease 0.06s,
+      box-shadow 0.24s ease 0.06s,
+      transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .charge-btn:hover .charge-btn__char {
+    color: #0a0a0a;
+    transform: translateY(-0.5px);
+    transition:
+      color 0.22s ease,
+      transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    transition-delay: calc(0.13s + var(--char-idx, 0) * 0.042s);
+  }
 }
 
 /* Credential folders unpack (1.5s) and reverse retract choreography */

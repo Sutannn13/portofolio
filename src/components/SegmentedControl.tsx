@@ -132,7 +132,7 @@ export default function SegmentedControl<T extends string = string>({
             tabIndex={isActive ? 0 : -1}
             onClick={() => onChange(tab.id)}
             onKeyDown={(e) => handleKeyDown(e, idx)}
-            className={`relative z-10 inline-flex min-h-11 cursor-pointer items-center justify-center rounded-lg px-3.5 font-mono text-xs whitespace-nowrap transition-colors duration-200 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D] focus-visible:ring-offset-1 focus-visible:ring-offset-[#070707] sm:min-h-9 ${
+            className={`relative z-10 inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-lg px-3.5 font-mono text-xs whitespace-nowrap transition-colors duration-200 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F16B0D] focus-visible:ring-offset-1 focus-visible:ring-offset-[#070707] xl:min-h-9 ${
               isActive
                 ? 'font-medium text-white'
                 : 'text-[#A1A1AA] hover:text-white'
